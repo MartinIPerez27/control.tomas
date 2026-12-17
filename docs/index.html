@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Control de Tomas</title>
+  <meta name="description" content="Registro de tomas del bebé: próxima toma, ml y resumen diario.">
+  <meta name="theme-color" content="#FAFAF8">
+  <meta name="color-scheme" content="light dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Tomas">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <script>
+    /* Tema antes del primer pintado: evita el flash blanco de noche. */
+    (function () {
+      var r = document.documentElement, mq = matchMedia('(prefers-color-scheme: dark)');
+      function aplicar() {
+        var pref = localStorage.getItem('tomas_tema') || 'auto';
+        var oscuro = pref === 'dark' || (pref === 'auto' && mq.matches);
+        r.dataset.theme = oscuro ? 'dark' : 'light';
+        var m = document.querySelector('meta[name=theme-color]');
+        if (m) m.content = oscuro ? '#121118' : '#FAFAF8';
+      }
+      aplicar();
+      mq.addEventListener('change', aplicar);
+      window.aplicarTema = aplicar;
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16M3 12a9 9 0 0 1 15.5-6.2L21 8M21 3v5h-5M3 21v-5h5"/></symbol>
+  </svg>
+
+  <!-- Primera vez: conectar con la planilla -->
+  <main id="setup" class="app" hidden>
+    <header class="topbar"><div class="brand"><svg class="ic"><use href="#i-heart"/></svg><h1>Control de Tomas</h1></div></header>
+    <form class="card" id="formSetup" autocomplete="off">
+      <h2 class="card-title">Conectar con la planilla</h2>
+      <p class="ayuda">Pegá la dirección de la app web de Apps Script y la clave. Si te pasaron un enlace de configuración, abrilo y esto se completa solo.</p>
+      <div class="field">
+        <label class="field-label" for="setupUrl">Dirección (termina en /exec)</label>
+        <input class="field-input" id="setupUrl" type="url" inputmode="url" required placeholder="https://script.google.com/macros/s/…/exec">
+      </div>
+      <div class="field">
+        <label class="field-label" for="setupClave">Clave</label>
+        <input class="field-input" id="setupClave" type="password" required autocapitalize="off" autocorrect="off" spellcheck="false">
+      </div>
+      <p class="error" id="setupError" role="alert" hidden></p>
+      <button class="btn-primary" id="btnConectar" type="submit">Conectar</button>
+    </form>
+  </main>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="brand"><svg class="ic"><use href="#i-heart"/></svg><h1>Control de Tomas</h1></div>
+      <button type="button" class="chip" id="chipEstado" aria-label="Estado de sincronización. Tocar para sincronizar ahora">
+        <span class="dot" id="chipDot"></span><span id="chipTexto">Al día</span>
+      </button>
+    </header>
+
+    <section class="hero" id="hero" aria-labelledby="heroLabel">
+      <div>
+        <div class="hero-label" id="heroLabel">Próxima toma</div>
+        <div class="hero-time num" id="heroHora">--:--</div>
+        <div class="hero-sub" id="heroSub">Registrá la primera toma</div>
+      </div>
+      <div class="hero-badge">
+        <div class="hero-badge-label">Toma Nº</div>
+        <div class="hero-badge-val num" id="heroNum">1</div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Secciones">
+      <button type="button" class="tab" role="tab" id="tab-tomas" aria-controls="vista-tomas" aria-selected="true"><svg class="ic"><use href="#i-clock"/></svg>Tomas</button>
+      <button type="button" class="tab" role="tab" id="tab-med" aria-controls="vista-med" aria-selected="false" tabindex="-1"><svg class="ic"><use href="#i-chart"/></svg>Resumen</button>
+      <button type="button" class="tab" role="tab" id="tab-ajustes" aria-controls="vista-ajustes" aria-selected="false" tabindex="-1"><svg class="ic"><use href="#i-sliders"/></svg>Ajustes</button>
+    </nav>
+
+    <!-- TOMAS -->
+    <section id="vista-tomas" role="tabpanel" aria-labelledby="tab-tomas">
+      <div class="card">
+        <h2 class="card-title">Registrar toma</h2>
+        <div class="field-label" id="lblMl">Complemento</div>
+        <div class="pills" id="mlPills" role="radiogroup" aria-labelledby="lblMl">
+          <button type="button" class="pill" role="radio" aria-checked="true" data-ml="0">Solo teta</button>
+          <button type="button" class="pill" role="radio" aria-checked="false" data-ml="30">30 ml</button>
+          <button type="button" class="pill" role="radio" aria-checked="false" data-ml="60">60 ml</button>
+          <button type="button" class="pill" role="radio" aria-checked="false" data-ml="90">90 ml</button>
+          <button type="button" class="pill" role="radio" aria-checked="false" data-ml="120">120 ml</button>
+        </div>
+        <div class="field otro">
+          <label class="field-label" for="inputMl">Otra cantidad (ml)</label>
+          <input class="field-input num" id="inputMl" type="number" inputmode="numeric" min="0" max="500" step="5" value="0">
+        </div>
+        <details class="detalles" id="detalles">
+          <summary>La toma terminó otro día u hora</summary>
+          <div class="grid2">
+            <div class="field"><label class="field-label" for="inputDia">Día</label><input class="field-input num" id="inputDia" type="date"></div>
+            <div class="field"><label class="field-label" for="inputHora">Hora en que terminó</label><input class="field-input num" id="inputHora" type="time"></div>
+          </div>
+        </details>
+        <button type="button" class="btn-primary" id="btnGuardar"><svg class="ic"><use href="#i-check"/></svg>Terminó la toma</button>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Tomas de hoy</h2>
+        <div class="feed" id="listaHoy"></div>
+      </div>
+    </section>
+
+    <!-- RESUMEN -->
+    <section id="vista-med" role="tabpanel" aria-labelledby="tab-med" hidden>
+      <div class="card">
+        <h2 class="card-title">Hoy</h2>
+        <div class="stats">
+          <div class="stat"><div class="stat-label">Tomas</div><div class="stat-val num" id="medTomas">0</div></div>
+          <div class="stat"><div class="stat-label">Solo teta · Con mamadera</div><div class="stat-val num" id="medMix">0 · 0</div></div>
+          <div class="stat"><div class="stat-label">Complemento total</div><div class="stat-val num" id="medMl">0 ml</div></div>
+          <div class="stat"><div class="stat-label">Promedio por mamadera</div><div class="stat-val num" id="medProm">0 ml</div></div>
+        </div>
+        <div class="prop"><span>Solo teta hoy</span><span class="num" id="medPct">0%</span></div>
+        <div class="track" role="img" id="medBarra" aria-label="0% solo teta"><div class="fill" id="medFill"></div></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Complemento por día (ml)</h2>
+        <div class="bars" id="barras" role="img" aria-label="Complemento de los últimos 7 días"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Historial</h2>
+        <div id="historial"></div>
+        <button type="button" class="btn-sec" id="btnMas" hidden>Ver más días</button>
+      </div>
+    </section>
+
+    <!-- AJUSTES -->
+    <section id="vista-ajustes" role="tabpanel" aria-labelledby="tab-ajustes" hidden>
+      <div class="card">
+        <h2 class="card-title">Preferencias</h2>
+        <div class="field">
+          <label class="field-label" for="selIntervalo">Tiempo entre tomas</label>
+          <select class="field-input" id="selIntervalo">
+            <option value="2">2 horas</option><option value="2.5">2 h 30 min</option><option value="3">3 horas</option>
+            <option value="3.5">3 h 30 min</option><option value="4">4 horas</option>
+          </select>
+          <p class="ayuda">Se cuenta desde que terminó la última toma.</p>
+        </div>
+        <div class="field">
+          <label class="field-label" for="selTema">Tema</label>
+          <select class="field-input" id="selTema">
+            <option value="auto">Automático (igual que el celular)</option><option value="light">Claro</option><option value="dark">Oscuro</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Sincronización</h2>
+        <p class="ayuda" id="ajEstado"></p>
+        <button type="button" class="btn-sec" id="btnSync"><svg class="ic"><use href="#i-sync"/></svg>Sincronizar ahora</button>
+        <button type="button" class="btn-sec" id="btnCopiar">Copiar enlace para configurar otro celular</button>
+        <button type="button" class="btn-sec" id="btnReconectar">Cambiar dirección o clave</button>
+      </div>
+
+      <div class="card" id="cardInstalar" hidden>
+        <h2 class="card-title">Instalar como app</h2>
+        <button type="button" class="btn-sec" id="btnInstalar" hidden>Instalar en este celular</button>
+        <p class="ayuda" id="ayudaIos" hidden>En iPhone: tocá el botón Compartir de Safari y elegí <strong>Agregar a inicio</strong>.</p>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"><span id="toastTexto"></span><button type="button" id="toastAccion" hidden></button></div>
+
+  <script src="logica.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

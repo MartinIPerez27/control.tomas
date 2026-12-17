@@ -1,0 +1,9 @@
+{
+  "name": "control-tomas",
+  "private": true,
+  "description": "Control de tomas del bebé: PWA (docs/) + API en Google Apps Script (servidor/)",
+  "scripts": {
+    "sync": "node tools/sync-logica.mjs",
+    "test": "node --test \"tests/*.test.mjs\""
+  }
+}
