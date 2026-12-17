@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#6D28D9">
+  <title>Control de Tomas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;600;700&family=Varela+Round&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/remixicon@4.6.0/fonts/remixicon.css" rel="stylesheet">
+  <?!= include('Estilos'); ?>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand-title">
+        <i class="ri-heart-pulse-fill"></i>
+        <span>Control de Tomas</span>
+      </div>
+      <button type="button" class="theme-btn" id="btnTheme" onclick="toggleTheme()">
+        <i class="ri-contrast-2-line"></i> Tema
+      </button>
+    </header>
+
+    <nav class="seg-tabs">
+      <button type="button" class="seg-tab active" id="tabTomas" onclick="cambiarVista('tomas')">
+        <i class="ri-time-line"></i> Tomas
+      </button>
+      <button type="button" class="seg-tab" id="tabMediciones" onclick="cambiarVista('mediciones')">
+        <i class="ri-bar-chart-box-line"></i> Mediciones
+      </button>
+    </nav>
+
+    <!-- Hero siempre oscuro con hora de Argentina -->
+    <section class="hero-tile">
+      <div>
+        <div class="hero-label">Próxima toma calculada (+3h)</div>
+        <div class="hero-time" id="heroProxima">--:--</div>
+        <div class="hero-sub" id="heroRelojAr">Hora Argentina: --:--</div>
+      </div>
+      <div class="hero-badge">
+        <div class="hero-badge-label">Toma Nº</div>
+        <div class="hero-badge-val num-tabular" id="heroTomaNum">1</div>
+      </div>
+    </section>
+
+    <!-- VISTA 1: TOMAS -->
+    <main id="vistaTomas">
+      <section class="card">
+        <h2 class="card-title">
+          <i class="ri-add-circle-line"></i> Registrar toma
+        </h2>
+
+        <div class="form-grid">
+          <div class="field-group">
+            <label class="field-label" for="inputDia">Día</label>
+            <input type="date" id="inputDia" class="field-input num-tabular">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="inputTomaNum">Toma Número</label>
+            <input type="number" id="inputTomaNum" class="field-input num-tabular" min="1" readonly>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="inputHoraCalc">Hora Calculada</label>
+            <input type="time" id="inputHoraCalc" class="field-input num-tabular">
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="inputHoraFin">Hora Finalización</label>
+            <input type="time" id="inputHoraFin" class="field-input num-tabular">
+          </div>
+          <div class="field-group full">
+            <label class="field-label" for="inputCantidad">Cantidad (ml) — 0 ml si fue solo teta</label>
+            <input type="number" id="inputCantidad" class="field-input num-tabular" min="0" step="5" value="0">
+            <div class="pill-group" id="mlPills">
+              <button type="button" class="pill-btn active" data-ml="0" onclick="seleccionarMl(0, this)">Solo teta (0 ml)</button>
+              <button type="button" class="pill-btn" data-ml="30" onclick="seleccionarMl(30, this)">30 ml</button>
+              <button type="button" class="pill-btn" data-ml="60" onclick="seleccionarMl(60, this)">60 ml</button>
+              <button type="button" class="pill-btn" data-ml="90" onclick="seleccionarMl(90, this)">90 ml</button>
+              <button type="button" class="pill-btn" data-ml="120" onclick="seleccionarMl(120, this)">120 ml</button>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" class="btn-primary" id="btnGuardar" onclick="guardarToma()">
+          <i class="ri-check-line"></i> Guardar toma
+        </button>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">
+          <i class="ri-calendar-check-fill"></i> Tomas de hoy
+        </h2>
+        <div class="feed-list" id="listaTomasHoy">
+          <div style="color: var(--text-muted); font-size: 0.9rem;">Cargando registros...</div>
+        </div>
+      </section>
+    </main>
+
+    <!-- VISTA 2: MEDICIONES -->
+    <main id="vistaMediciones" class="hidden">
+      <section class="card">
+        <h2 class="card-title">
+          <i class="ri-pulse-line"></i> Resumen de hoy
+        </h2>
+        <div class="kpi-row">
+          <div class="stat-line">
+            <div class="stat-line-left">
+              <div class="dr-stat-icon"><i class="ri-hashtag"></i></div>
+              <div>
+                <div class="stat-label">Total de tomas</div>
+                <div class="kpi-value" id="medHoyTomas">0</div>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div class="stat-label">Solo teta / Comp.</div>
+              <div class="kpi-value" id="medHoyMix">0 / 0</div>
+            </div>
+          </div>
+
+          <div class="stat-line">
+            <div class="stat-line-left">
+              <div class="dr-stat-icon"><i class="ri-drop-line"></i></div>
+              <div>
+                <div class="stat-label">Complemento total hoy</div>
+                <div class="kpi-value" id="medHoyMl">0 ml</div>
+              </div>
+            </div>
+            <div style="text-align: right;">
+              <div class="stat-label">Promedio por mamadera</div>
+              <div class="kpi-value" id="medHoyProm">0 ml</div>
+            </div>
+          </div>
+
+          <div>
+            <div style="display: flex; justify-content: space-between; font-size: 0.78rem; font-weight: 700; color: var(--text-muted);">
+              <span>PROPORCIÓN SOLO TETA HOY</span>
+              <span class="num-tabular" id="medPctText">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="medProgressBar" style="width: 0%;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title">
+          <i class="ri-calendar-2-line"></i> Historial diario (pestaña Mediciones)
+        </h2>
+        <div id="listaMediciones">
+          <div style="color: var(--text-muted); font-size: 0.9rem;">Sin datos aún.</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <?!= include('JavaScript'); ?>
+</body>
+</html>
