@@ -6,7 +6,7 @@ App para registrar las tomas del bebé desde el celular. Se instala como app (PW
 docs/       La app (PWA). Es lo que se publica en GitHub Pages.
 servidor/   La API en Google Apps Script (atada a tu planilla).
 tests/      npm test
-tools/      sync-logica (copia la lógica al servidor) · hacer-iconos
+tools/      sync-logica (copia la lógica al servidor) · hacer-iconos · hacer-sprite
 ```
 
 Las reglas (próxima toma = **hora en que terminó la última + 3 h**, validaciones, numeración, resumen) viven en **un solo archivo**: `docs/logica.js`.
@@ -37,13 +37,41 @@ Después de tocarlo corré `npm run sync` y pegá de nuevo `servidor/Logica.gs` 
    - **iPhone (Safari):** Compartir → *Agregar a inicio*.
 
 ## Cómo funciona
-- Al tocar **Terminó la toma** se guarda en el celular al instante y se envía en segundo plano. Sin señal queda como *Sin enviar* y sale sola al volver internet; cada toma lleva un ID, así que un reintento nunca duplica.
-- Borrar es por ID (no por número de fila) y tiene **Deshacer** por 5 segundos.
+- **Terminó la toma** guarda al instante en el celular y se envía en segundo plano. **Empezó ahora** marca el inicio real (queda guardado en el celular, aunque cierres la app) y al terminar se calcula cuánto duró.
+- Sin señal, los cambios quedan como *Sin enviar* y salen solos al volver internet. Cada toma lleva un ID: un reintento nunca duplica ni pisa.
+- **Editar:** tocá una toma (de hoy o dentro del historial) para corregir día, inicio, fin o ml, o eliminarla. Eliminar tiene **Deshacer** por 5 segundos.
+- **Resumen:** hoy separa *solo teta* (verde) de *con mamadera* (violeta); gráficos de 7, 14 o 30 días; historial por semanas, un renglón por día (tocá un día para ver sus tomas). "Ver más días" va pidiendo a la planilla días más viejos.
 - La app se actualiza sola de fondo; la versión nueva aparece en la siguiente apertura.
-- Planilla: pestaña `Tomas` (con columna `ID` nueva; las filas viejas la reciben solas) y `Mediciones` (se recalcula en cada cambio).
+- Planilla: `Tomas` (columnas: DIA, TOMA NUMERO, HORA CALCULADA, HORA FINALIZACION, CANTIDAD, ID, **HORA INICIO**) y `Mediciones` (se recalcula en cada cambio). Las filas viejas reciben su ID solas; el inicio queda vacío.
+- `HORA CALCULADA` = hora en que terminó la toma anterior + el intervalo de Ajustes.
+
+## Actualizar una instalación que ya funciona
+Siempre **primero el servidor, después la app**: el servidor nuevo entiende a la app vieja, pero la app nueva necesita el servidor nuevo.
+1. En Apps Script reemplazá `Codigo.gs` y `Logica.gs` por los de `servidor/`.
+2. **Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar.** La URL `/exec` no cambia.
+3. Recién ahí publicá `docs/` (merge a `main`).
+
+## Funciones extra (pañales, salud, recordatorios)
+
+La planilla ahora tiene dos hojas nuevas que la app crea sola: **Registros** (pañales, sueño, peso, talla, medicación, vacunas, notas, etc.) y **Config** (intervalo, datos del bebé y medicación habitual, compartidos por todos los celulares). La hoja **Tomas** suma tres columnas (lado y minutos por lado); las tomas viejas siguen funcionando.
+
+- **Tiempo entre tomas fijo o sugerido:** en Ajustes. El sugerido sale de la mediana de los últimos 3 días.
+- **Curvas de crecimiento:** son las de la OMS (0 a 24 meses). Cargá fecha de nacimiento y sexo en Ajustes.
+- **Calendario de vacunación:** Calendario Nacional de Vacunación 2026 (Ministerio de Salud de la Nación). Confirmalo con el pediatra.
+- **Fotos del carnet:** se guardan en una carpeta de tu Drive ("Control de Tomas - fotos"). Al actualizar el servidor, Google va a pedir permiso para Drive y Calendar: aceptalo desde la cuenta dueña de la planilla.
+
+### Recordatorios con Google Calendar (opcional)
+1. En el editor de Apps Script, ejecutá una vez la función `configurarCalendario`. Crea el calendario "Control de Tomas".
+2. En Google Calendar (web): configuración del calendario "Control de Tomas" → *Compartir con personas específicas* → agregá a quien quiera recibir los avisos.
+3. Esa persona acepta la invitación y, en su app de Google Calendar, activa las notificaciones de ese calendario.
+
+Cada vez que se guarda una toma, el evento "Próxima toma" se mueve a la hora que corresponde y 30 minutos después queda "¿Se registró la toma?". Los turnos del pediatra también se agendan ahí, con aviso un día y una hora antes. Si no ejecutás `configurarCalendario`, nada de esto se activa.
 
 ## Desarrollo
 ```bash
 npm test                       # lógica + API contra una planilla simulada + estructura de la PWA
 python3 -m http.server -d docs # probar la app en http://localhost:8000
 ```
+
+## Créditos
+Íconos de la interfaz: [Tabler Icons](https://tabler.io/icons) (licencia MIT, en `docs/icons/TABLER-LICENSE.txt`). Se regeneran con `tools/hacer-sprite.mjs`.
