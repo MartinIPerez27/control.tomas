@@ -28,24 +28,26 @@ Decisiones tomadas con Martín. Lo que está tachado ya está hecho; el resto, p
 
 ## Recordatorios
 - Descartado: Telegram (no lo quiere instalar).
-- **Pendiente de elegir canal.** Opciones sin Telegram, de más a menos recomendada:
-  1. Google Calendar compartido (sin instalar nada).
-  2. ntfy (app gratuita, sin cuenta).
-  3. Email (Gmail).
-  4. Push propio con Cloudflare Worker (más trabajo).
-- Reglas previstas: aviso 10 min antes de la hora y otro si pasan 30 min sin registrar.
+- **Elegido: Google Calendar compartido.** El servidor crea/mueve un evento "Próxima toma" (aviso 10 min antes) cada vez que se guarda una toma, y otro a +30 min ("¿se registró la toma?") que se borra al registrarla.
+- Requisitos: autorizar el permiso de Calendar en Apps Script; la esposa acepta la invitación y activa las notificaciones de ese calendario.
 
-## Propuestas nuevas (a decidir)
-Ver la conversación del 2026-12-18. Resumen:
+## Decidido en la segunda ronda
+- [ ] **Intervalo FIJO o SUGERIDO** (a elección en Ajustes; el sugerido sale de los últimos días). Hoy el pediatra exige el fijo.
+- [ ] **Salud y desarrollo, pensado para Argentina:** peso/talla con curvas OMS, calendario nacional de vacunación, episodios de llanto/cólicos/reflujo, temperatura, pañales mojados vs. referencia, hitos. El contenido médico se verifica con fuentes oficiales argentinas y con el pediatra antes de publicarlo.
+- [ ] **Uso diario:** modo madrugada, cronómetro por lado de teta, pantalla encendida durante la toma y el resto de lo propuesto.
+- Rechazado: quién cargó cada toma / modo solo lectura; aviso de "hay versión nueva".
+
+## Por confirmar
+- Atajos del ícono de la app ("Empezó ahora", "Terminó").
+- Papelera de tomas borradas (30 días) y copia de seguridad mensual de la planilla.
+- Pantalla encendida durante la toma (Wake Lock; solo comodidad, el cronómetro no depende de eso).
 - Tipo de mamadera (leche extraída / fórmula) y stock de fórmula.
-- Papelera de tomas borradas (recuperables 30 días) y copia de seguridad mensual de la planilla.
-- Atajos del ícono de la app ("Empezó ahora", "Terminó") y pantalla encendida durante una toma.
-- Modo madrugada (pantalla tenue, botones grandes).
-- Cronómetro por lado de teta.
-- Curvas de crecimiento OMS (percentiles) y calendario de vacunación argentino.
-- Episodios de llanto / cólicos / reflujo, y temperatura.
-- Intervalo sugerido según los últimos días (en vez de un número fijo).
-- Quién cargó cada toma y modo solo lectura para abuelos / niñera.
+
+## Etapas previstas (para actualizar el servidor pocas veces)
+1. Lado de teta, cronómetro por lado, intervalo fijo/sugerido, atajos, papelera, copia mensual, wake lock.
+2. Recordatorios con Google Calendar.
+3. Pañales, sueño, métricas (franjas, racha, evolución del intervalo, resumen para el pediatra), modo madrugada.
+4. Salud: peso/talla y curvas, vacunas, medicación, temperatura, episodios, hitos, notas y fotos.
 
 ## Reglas del proyecto
 - Siempre se actualiza **primero el servidor (Apps Script), después la app (`docs/`)**.
