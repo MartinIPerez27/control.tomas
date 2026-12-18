@@ -37,17 +37,18 @@ Decisiones tomadas con Martín. Lo que está tachado ya está hecho; el resto, p
 - [ ] **Uso diario:** modo madrugada, cronómetro por lado de teta, pantalla encendida durante la toma y el resto de lo propuesto.
 - Rechazado: quién cargó cada toma / modo solo lectura; aviso de "hay versión nueva".
 
-## Por confirmar
-- Atajos del ícono de la app ("Empezó ahora", "Terminó").
-- Papelera de tomas borradas (30 días) y copia de seguridad mensual de la planilla.
-- Pantalla encendida durante la toma (Wake Lock; solo comodidad, el cronómetro no depende de eso).
-- Tipo de mamadera (leche extraída / fórmula) y stock de fórmula.
+## Descartado (no lo pidió)
+- Atajos del ícono, papelera de tomas borradas, copia de seguridad mensual, pantalla encendida durante la toma, tipo de mamadera y stock de fórmula, PIN de la app.
+
+## Extras aceptados
+- [ ] **Preguntas y turnos del pediatra:** anotar dudas durante la semana; el turno se agenda en Google Calendar.
+- [ ] **Introducción de alimentos** (desde los 6 meses): qué probó y cómo reaccionó.
 
 ## Etapas previstas (para actualizar el servidor pocas veces)
-1. Lado de teta, cronómetro por lado, intervalo fijo/sugerido, atajos, papelera, copia mensual, wake lock.
+1. Lado de teta, cronómetro por lado, intervalo fijo/sugerido.
 2. Recordatorios con Google Calendar.
 3. Pañales, sueño, métricas (franjas, racha, evolución del intervalo, resumen para el pediatra), modo madrugada.
-4. Salud: peso/talla y curvas, vacunas, medicación, temperatura, episodios, hitos, notas y fotos.
+4. Salud: peso/talla y curvas, vacunas, medicación, temperatura, episodios, hitos, notas y fotos, preguntas/turnos del pediatra, introducción de alimentos.
 
 ## Reglas del proyecto
 - Siempre se actualiza **primero el servidor (Apps Script), después la app (`docs/`)**.
