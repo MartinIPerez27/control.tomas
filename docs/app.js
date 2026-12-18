@@ -4,7 +4,7 @@
 const TZ_AR = 'America/Argentina/Buenos_Aires';
 const LS = { cfg: 'tomas_cfg', datos: 'tomas_datos', cola: 'tomas_cola', ajustes: 'tomas_ajustes', tema: 'tomas_tema', curso: 'tomas_curso', sueno: 'tomas_sueno' };
 const RE_URL_API = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+\/|macros\/)s\/[\w-]+\/exec$/;
-const ML_OPCIONES = [0, 30, 60, 90, 120];
+const ML_OPCIONES = [30, 60, 90, 120];
 const DIAS_POR_PAGINA = 14;
 const DIAS_VENTANA_MAX = 400;
 const DIAS_SONDEO = 3;          // el sondeo de fondo solo mira los últimos días
@@ -23,6 +23,8 @@ let ajustes = Object.assign({ dias: 60, rango: 7, madrugada: 'auto' }, cargar(LS
 let enCurso = cargar(LS.curso, null);                        // { dia, hora, tramos }: toma empezada; tramos = cronómetro por lado [{ l, t0, t1 }]
 let ladoSel = '';                                            // lado elegido para la toma que se va a guardar
 let edLado = '';
+let tipoSel = 'teta';                                        // lo que tomó: teta o mamadera (una cosa o la otra)
+let edTipo = 'teta';
 const ocultas = new Set();                                   // borradas en la ventana de "Deshacer"
 const expandidos = new Set();                                // días abiertos en el historial
 const sync = { activo: false, otra: false, completa: false, error: false };
@@ -107,6 +109,7 @@ function renderTodo() {
   renderResumen();
   renderEstado();
   renderLado();
+  renderTipo();
   renderBebe();
   renderSalud();
   renderMetricas();
@@ -160,12 +163,23 @@ function renderEnCurso(n) {
     }
   }
   $('enCurso').hidden = !enCurso;
-  $('ladosReloj').hidden = !enCurso;
-  $('ayudaReloj').hidden = !enCurso;
+  $('ladosReloj').hidden = !enCurso || tipoSel !== 'teta';
+  $('ayudaReloj').hidden = !enCurso || tipoSel !== 'teta';
   $('btnEmpezar').hidden = !!enCurso;
 }
 
 const LADO_NOMBRE = { I: 'izquierda', D: 'derecha', A: 'ambas' };
+function renderTipo() {
+  document.querySelectorAll('#tipoPills .pill').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tipo === tipoSel)));
+  $('bloqueTeta').hidden = tipoSel !== 'teta';
+  $('bloqueMama').hidden = tipoSel !== 'mama';
+  renderEnCurso();
+}
+function renderTipoEd() {
+  document.querySelectorAll('#edTipoPills .pill').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.tipo === edTipo)));
+  $('edBloqueTeta').hidden = edTipo !== 'teta';
+  $('edBloqueMama').hidden = edTipo !== 'mama';
+}
 function renderLado() {
   document.querySelectorAll('#ladoPills .pill').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.lado === ladoSel)));
   const sug = ladoSugerido(tomasVista());
@@ -362,10 +376,10 @@ function nuevoId() {
 function pintarPills(contenedor) {
   $(contenedor).innerHTML = ML_OPCIONES.map((v) =>
     '<button type="button" class="pill" role="radio" aria-checked="false" data-ml="' + v + '">'
-    + icono(v === 0 ? 'teta' : 'mamadera') + (v === 0 ? 'Solo teta' : v + ' ml') + '</button>').join('');
+    + icono('mamadera') + v + ' ml</button>').join('');
 }
 function setMl(contenedor, input, valor) {
-  $(input).value = valor;
+  $(input).value = valor || '';
   $(contenedor).querySelectorAll('.pill').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.ml) === Number(valor))));
 }
 function enlazarPills(contenedor, input) {
@@ -393,15 +407,21 @@ function guardar() {
   const n = ahora();
   let dia = n.dia, horaFin = n.hora, horaInicio = enCurso ? enCurso.hora : '';   // la hora se toma AL TOCAR, no al abrir la app
   if (horaEditada) { dia = $('inputDia').value; horaFin = $('inputHora').value; horaInicio = $('inputInicio').value; }
-  let lado = ladoSel, minI = 0, minD = 0;
-  if (enCurso && enCurso.tramos && enCurso.tramos.length) {
+  let lado = '', minI = 0, minD = 0, ml = 0;
+  if (tipoSel === 'mama') {
+    ml = Number($('inputMl').value) || 0;
+    if (!(ml > 0)) { aviso('Poné cuántos ml tomó en la mamadera'); return; }
+  } else {
+    lado = ladoSel;
+  }
+  if (tipoSel === 'teta' && enCurso && enCurso.tramos && enCurso.tramos.length) {
     const m = minutosLado(Date.now());
     minI = Math.min(DURACION_MAX_MIN, Math.round(m.I)); minD = Math.min(DURACION_MAX_MIN, Math.round(m.D));
     lado = ladoDeTramos() || ladoSel;
   }
   const op = {
     op: 'crear', id: nuevoId(), dia, horaInicio, horaFin,
-    ml: $('inputMl').value === '' ? 0 : Number($('inputMl').value),
+    ml,
     lado, minI, minD,
     intervaloH: intervaloH(),
   };
@@ -412,7 +432,7 @@ function guardar() {
   guardarCola();
   enCurso = null;
   localStorage.removeItem(LS.curso);
-  setMl('mlPills', 'inputMl', 0);
+  setMl('mlPills', 'inputMl', '');
   ladoSel = '';
   horaEditada = false;
   $('detalles').open = false;
@@ -429,8 +449,10 @@ function abrirEditar(id) {
   $('edDia').value = t.dia;
   $('edInicio').value = t.horaInicio || '';
   $('edFin').value = t.horaFin;
+  edTipo = t.ml > 0 ? 'mama' : 'teta';
   setMl('edPills', 'edMl', t.ml);
-  edLado = t.lado || '';
+  edLado = t.ml > 0 ? '' : (t.lado || '');
+  renderTipoEd();
   pintarLadoEd();
   $('edMinI').value = t.minI || 0;
   $('edMinD').value = t.minD || 0;
@@ -446,9 +468,10 @@ function guardarEdicion(e) {
   if (!original) { $('dlgEditar').close(); return; }
   const op = {
     op: 'editar', id: editandoId, dia: $('edDia').value, horaInicio: $('edInicio').value, horaFin: $('edFin').value,
-    ml: $('edMl').value === '' ? 0 : Number($('edMl').value), intervaloH: intervaloH(),
-    lado: edLado, minI: Number($('edMinI').value) || 0, minD: Number($('edMinD').value) || 0,
+    ml: edTipo === 'mama' ? Number($('edMl').value) || 0 : 0, intervaloH: intervaloH(),
+    lado: edTipo === 'teta' ? edLado : '', minI: edTipo === 'teta' ? Number($('edMinI').value) || 0 : 0, minD: edTipo === 'teta' ? Number($('edMinD').value) || 0 : 0,
   };
+  if (edTipo === 'mama' && !(op.ml > 0)) { $('dlgError').textContent = 'Poné cuántos ml tomó en la mamadera'; $('dlgError').hidden = false; return; }
   // La ventana de fechas solo cuenta si se cambia el día: corregir una toma vieja no la toca.
   const v = validarToma(op, op.dia === original.dia ? null : diaADias(ahora().dia));
   if (!v.ok) { $('dlgError').textContent = v.error; $('dlgError').hidden = false; return; }
@@ -610,8 +633,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Registrar
   pintarPills('mlPills'); pintarPills('edPills');
-  setMl('mlPills', 'inputMl', 0);
+  setMl('mlPills', 'inputMl', '');
   enlazarPills('mlPills', 'inputMl'); enlazarPills('edPills', 'edMl');
+  $('tipoPills').addEventListener('click', (e) => { const b = e.target.closest('.pill'); if (b) { tipoSel = b.dataset.tipo; renderTipo(); } });
+  $('edTipoPills').addEventListener('click', (e) => { const b = e.target.closest('.pill'); if (b) { edTipo = b.dataset.tipo; renderTipoEd(); } });
   $('ladoPills').addEventListener('click', (e) => { const b = e.target.closest('.pill'); if (b) { ladoSel = ladoSel === b.dataset.lado ? '' : b.dataset.lado; renderLado(); } });
   $('ladosReloj').addEventListener('click', (e) => { const b = e.target.closest('[data-lado-reloj]'); if (b) ladoReloj(b.dataset.ladoReloj); });
   $('edLadoPills').addEventListener('click', (e) => { const b = e.target.closest('.pill'); if (b) { edLado = b.dataset.lado; pintarLadoEd(); } });

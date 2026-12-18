@@ -138,6 +138,13 @@
           <span id="enCursoTexto"></span>
           <button type="button" class="encurso-x" id="btnCancelarCurso" aria-label="Cancelar la toma en curso"><svg class="ic"><use href="#i-cerrar"/></svg></button>
         </div>
+        <div class="field-label" id="lblTipo">¿Qué tomó?</div>
+        <div class="pills pills-tipo" id="tipoPills" role="radiogroup" aria-labelledby="lblTipo">
+          <button type="button" class="pill pill-teta" role="radio" aria-checked="true" data-tipo="teta"><svg class="ic"><use href="#i-teta"/></svg>Teta</button>
+          <button type="button" class="pill pill-mama" role="radio" aria-checked="false" data-tipo="mama"><svg class="ic"><use href="#i-mamadera"/></svg>Mamadera</button>
+        </div>
+
+        <div id="bloqueTeta">
         <div class="lados-reloj" id="ladosReloj" hidden>
           <button type="button" class="lado-btn" data-lado-reloj="I" aria-pressed="false"><span class="lado-n">Izquierda</span><span class="lado-t num" id="relojI">0 min</span></button>
           <button type="button" class="lado-btn" data-lado-reloj="D" aria-pressed="false"><span class="lado-n">Derecha</span><span class="lado-t num" id="relojD">0 min</span></button>
@@ -151,12 +158,15 @@
           <button type="button" class="pill" role="radio" aria-checked="false" data-lado="A">Ambas</button>
         </div>
         <p class="ayuda ayuda-lado" id="ladoHint" hidden></p>
+        </div>
 
-        <div class="field-label" id="lblMl">Complemento</div>
+        <div id="bloqueMama" hidden>
+        <div class="field-label" id="lblMl">Cantidad de mamadera</div>
         <div class="pills" id="mlPills" role="radiogroup" aria-labelledby="lblMl"></div>
         <div class="field otro">
           <label class="field-label" for="inputMl">Otra cantidad (ml)</label>
-          <input class="field-input num" id="inputMl" type="number" inputmode="numeric" min="0" max="500" step="5" value="0">
+          <input class="field-input num" id="inputMl" type="number" inputmode="numeric" min="5" max="500" step="5" placeholder="Ej.: 75">
+        </div>
         </div>
 
         <details class="detalles" id="detalles">
@@ -238,8 +248,9 @@
           <button type="button" class="accion" data-nuevo="peso"><svg class="ic"><use href="#i-peso"/></svg>Cargar peso</button>
           <button type="button" class="accion" data-nuevo="talla"><svg class="ic"><use href="#i-talla"/></svg>Cargar talla</button>
         </div>
-        <div class="feed" id="listaCrec"></div>
-        <p class="ayuda">Curvas de crecimiento de la OMS (de 0 a 24 meses); abajo, la edad en meses. Son una referencia: quien interpreta el crecimiento es el pediatra.</p>
+        <div id="crecRef"></div>
+        <div id="listaCrec"></div>
+        <p class="ayuda">Curvas de crecimiento de la OMS (de 0 a 24 meses). Son una referencia: quien interpreta el crecimiento es el pediatra.</p>
       </div>
 
       <div class="card">
@@ -442,6 +453,12 @@
         <div class="field"><label class="field-label" for="edInicio">Empezó</label><input class="field-input num" id="edInicio" type="time"></div>
         <div class="field"><label class="field-label" for="edFin">Terminó</label><input class="field-input num" id="edFin" type="time" required></div>
       </div>
+      <div class="field-label" id="lblTipoEd">¿Qué tomó?</div>
+      <div class="pills pills-tipo" id="edTipoPills" role="radiogroup" aria-labelledby="lblTipoEd">
+        <button type="button" class="pill pill-teta" role="radio" aria-checked="true" data-tipo="teta"><svg class="ic"><use href="#i-teta"/></svg>Teta</button>
+        <button type="button" class="pill pill-mama" role="radio" aria-checked="false" data-tipo="mama"><svg class="ic"><use href="#i-mamadera"/></svg>Mamadera</button>
+      </div>
+      <div id="edBloqueTeta">
       <div class="field-label" id="lblLadoEd">Lado de la teta</div>
       <div class="pills" id="edLadoPills" role="radiogroup" aria-labelledby="lblLadoEd">
         <button type="button" class="pill" role="radio" aria-checked="false" data-lado="">Sin dato</button>
@@ -453,11 +470,14 @@
         <div class="field"><label class="field-label" for="edMinI">Min. izquierda</label><input class="field-input num" id="edMinI" type="number" inputmode="numeric" min="0" max="240" value="0"></div>
         <div class="field"><label class="field-label" for="edMinD">Min. derecha</label><input class="field-input num" id="edMinD" type="number" inputmode="numeric" min="0" max="240" value="0"></div>
       </div>
-      <div class="field-label" id="lblMlEd">Complemento</div>
+      </div>
+      <div id="edBloqueMama" hidden>
+      <div class="field-label" id="lblMlEd">Cantidad de mamadera</div>
       <div class="pills" id="edPills" role="radiogroup" aria-labelledby="lblMlEd"></div>
       <div class="field">
         <label class="field-label" for="edMl">Otra cantidad (ml)</label>
-        <input class="field-input num" id="edMl" type="number" inputmode="numeric" min="0" max="500" step="5" value="0">
+        <input class="field-input num" id="edMl" type="number" inputmode="numeric" min="5" max="500" step="5">
+      </div>
       </div>
       <p class="error" id="dlgError" role="alert" hidden></p>
       <button type="submit" class="btn-primary"><svg class="ic"><use href="#i-listo"/></svg>Guardar cambios</button>

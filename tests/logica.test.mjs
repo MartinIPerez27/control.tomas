@@ -272,3 +272,11 @@ test('validarConfig acepta semanas de gestación entre 24 y 42 o vacío', () => 
   assert.equal(L.validarConfig({ semanas: '' }).config.semanas, '');
   for (const x of [20, 45, 33.5, 'abc']) assert.equal(L.validarConfig({ semanas: x }).ok, false);
 });
+
+test('una toma es de teta o de mamadera: con ml no puede tener lado ni minutos de teta', () => {
+  const base = { id: 'abc-12345', dia: '2026-12-17', horaFin: '14:10' };
+  assert.equal(L.validarToma({ ...base, ml: 60, lado: 'I' }).ok, false);
+  assert.equal(L.validarToma({ ...base, ml: 60, minD: 5 }).ok, false);
+  assert.equal(L.validarToma({ ...base, ml: 60 }).ok, true);
+  assert.equal(L.validarToma({ ...base, ml: 0, lado: 'I', minI: 9 }).ok, true);
+});

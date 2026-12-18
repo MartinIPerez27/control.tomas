@@ -88,6 +88,7 @@ function validarToma(p, hoyDias) {
   if (!Number.isInteger(minI) || !Number.isInteger(minD) || minI < 0 || minD < 0 || minI > DURACION_MAX_MIN || minD > DURACION_MAX_MIN) {
     return { ok: false, error: 'Minutos por lado inválidos' };
   }
+  if (ml > 0 && (lado || minI || minD)) return { ok: false, error: 'Una toma es de teta o de mamadera, no las dos' };
   if (hoyDias != null) {
     const d = diaADias(p.dia);
     if (d < hoyDias - VENTANA_DIAS || d > hoyDias + 1) return { ok: false, error: 'Día fuera de rango' };

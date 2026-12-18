@@ -399,3 +399,33 @@ textarea.field-input { resize: vertical; font-family: inherit; }
 :root[data-modo="madrugada"] .btn-primary { min-height: 68px; font-size: 1.15rem; }
 :root[data-modo="madrugada"] .btn-sec, :root[data-modo="madrugada"] .pill, :root[data-modo="madrugada"] .accion { min-height: 56px; }
 :root[data-modo="madrugada"] .lado-btn[aria-pressed="true"] { color: #0B0A07; }
+
+.pills-tipo { margin-bottom: 14px; }
+.pills-tipo .pill { flex: 1; justify-content: center; min-height: 52px; font-size: 1rem; }
+.pill-teta[aria-checked="true"] { background: var(--teta); border-color: var(--teta); color: #fff; }
+.pill-mama[aria-checked="true"] { background: var(--mama); border-color: var(--mama); color: #fff; }
+:root[data-theme="dark"] .pill-teta[aria-checked="true"], :root[data-theme="dark"] .pill-mama[aria-checked="true"] { color: #0B0A12; }
+
+/* Crecimiento: gráfico con ejes, valores de referencia y tabla */
+.crec-grid { stroke: var(--border-strong); stroke-width: .6; }
+.crec-eje text { fill: var(--muted); font-size: 10px; }
+.crec-eje .crec-tit { fill: var(--text); font-size: 10.5px; font-weight: 700; }
+.crec-eje .crec-etq { fill: var(--accent); font-size: 10px; font-weight: 700; }
+.crec-val { fill: var(--text); font-size: 11px; font-weight: 700; paint-order: stroke; stroke: var(--card); stroke-width: 3px; }
+.crec-pt.ult { fill: var(--accent); }
+.crec-p { opacity: .9; }
+.crec-ult { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.crec-val-g { font-size: 2rem; font-weight: 700; line-height: 1.1; }
+.crec-fecha { font-size: .85rem; font-weight: 600; color: var(--muted); text-align: right; }
+.crec-pc { margin: 4px 0 2px; font-weight: 700; }
+.crec-cambio { margin: 0 0 8px; font-size: .88rem; color: var(--muted); font-weight: 600; }
+.refs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 4px 0 14px; }
+.ref { background: var(--surface); border-radius: 10px; padding: 6px 2px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.ref.med { background: var(--accent-soft); }
+.ref-p { font-size: .7rem; font-weight: 700; color: var(--muted); }
+.ref-v { font-size: .78rem; font-weight: 700; }
+.tabla { width: 100%; border-collapse: collapse; font-size: .9rem; margin: 6px 0 4px; }
+.tabla th { text-align: left; font-size: .7rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px 4px; border-bottom: 1px solid var(--border-strong); }
+.tabla td { padding: 4px; border-bottom: 1px solid var(--border); }
+.tabla-btn { min-height: 44px; min-width: 56px; border: 0; background: transparent; color: var(--accent); font-weight: 700; text-decoration: underline; cursor: pointer; padding: 0; text-align: left; }
+.tabla-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }

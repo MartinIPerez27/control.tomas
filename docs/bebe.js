@@ -223,67 +223,116 @@ function renderRacha(tomas, n) {
 // ---------- Salud: crecimiento ----------
 const edadCurva = (cfg, dia) => edadCurvaMeses(cfg.nacimiento, cfg.semanas, dia);
 
+const BANDAS = [['p3', 'p3'], ['p15', 'p15'], ['p50', 'p50'], ['p85', 'p85'], ['p97', 'p97']];
+const edadTxt = (dias) => dias < 31 ? dias + (dias === 1 ? ' día' : ' días') : num1(dias / MES_DIAS) + ' meses';
+
+// Gráfico: banda p3–p97, mediana, medidas del bebé con su valor escrito. Ejes con unidades.
 function svgCrecimiento(medida, sexo, puntos, edadActual) {
-  const W = 320, H = 200, L = 40, R = 10, T = 10, B = 26;
+  const W = 340, H = 250, L = 44, R = 30, T = 22, B = 40;
   const ult = puntos.length ? puntos[puntos.length - 1].m : 0;
   const xmax = Math.min(24, Math.max(6, Math.ceil(Math.max(edadActual, ult) + 1)));
+  const unidad = medida === 'peso' ? 'kg' : 'cm';
   const banda = (b) => { const o = []; for (let m = 0; m <= xmax; m += 0.5) o.push([m, curvaOMS(medida, sexo, m, b)]); return o; };
   const p3 = banda('p3'), p50 = banda('p50'), p97 = banda('p97');
   const vals = p3.concat(p97).map((x) => x[1]).concat(puntos.map((p) => p.v));
-  let y0 = Math.min.apply(null, vals), y1 = Math.max.apply(null, vals);
-  const pad = (y1 - y0) * 0.06; y0 -= pad; y1 += pad;
+  const paso = medida === 'peso' ? (Math.max.apply(null, vals) > 10 ? 2 : 1) : (Math.max.apply(null, vals) > 80 ? 10 : 5);
+  const y0 = Math.floor(Math.min.apply(null, vals) / paso) * paso, y1 = Math.ceil(Math.max.apply(null, vals) / paso) * paso;
   const X = (m) => L + (m / xmax) * (W - L - R), Y = (v) => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
   const linea = (a) => a.map((q, i) => (i ? 'L' : 'M') + X(q[0]).toFixed(1) + ' ' + Y(q[1]).toFixed(1)).join(' ');
   const area = linea(p97) + ' ' + p3.slice().reverse().map((q) => 'L' + X(q[0]).toFixed(1) + ' ' + Y(q[1]).toFixed(1)).join(' ') + ' Z';
-  const paso = xmax > 12 ? 3 : xmax > 6 ? 2 : 1;
-  let ejes = '';
-  for (let m = 0; m <= xmax; m += paso) ejes += '<text x="' + X(m).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + m + '</text>';
-  const unidad = medida === 'peso' ? ' kg' : ' cm';
-  for (let k = 0; k <= 3; k++) {
-    const v = y0 + (y1 - y0) * k / 3;
-    ejes += '<text x="' + (L - 5) + '" y="' + (Y(v) + 3).toFixed(1) + '" text-anchor="end">' + Math.round(v * (medida === 'peso' ? 10 : 1)) / (medida === 'peso' ? 10 : 1) + '</text>';
+  let rejilla = '';
+  for (let v = y0; v <= y1 + 1e-9; v += paso) {
+    rejilla += '<line class="crec-grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '"/>'
+      + '<text x="' + (L - 6) + '" y="' + (Y(v) + 3.5).toFixed(1) + '" text-anchor="end">' + v + '</text>';
   }
+  const pasoX = xmax > 12 ? 3 : xmax > 6 ? 2 : 1;
+  for (let m = 0; m <= xmax; m += pasoX) rejilla += '<text x="' + X(m).toFixed(1) + '" y="' + (H - B + 16) + '" text-anchor="middle">' + m + '</text>';
+  const ejes = '<text class="crec-tit" x="' + L + '" y="12">' + (medida === 'peso' ? 'Peso (kg)' : 'Talla (cm)') + '</text>'
+    + '<text class="crec-tit" x="' + ((L + W - R) / 2) + '" y="' + (H - 8) + '" text-anchor="middle">Edad (meses)</text>';
+  const fin = (a, etq) => '<text class="crec-etq" x="' + (W - R + 4) + '" y="' + (Y(a[a.length - 1][1]) + 3.5).toFixed(1) + '">' + etq + '</text>';
   const trazo = puntos.length > 1 ? '<path class="crec-real" d="' + puntos.map((p, i) => (i ? 'L' : 'M') + X(p.m).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ') + '"/>' : '';
-  const dots = puntos.map((p) => '<circle class="crec-pt" cx="' + X(p.m).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="4.5"/>').join('');
-  const desc = puntos.length ? 'Curva de ' + medida + ' (OMS). Última medida: ' + num1(puntos[puntos.length - 1].v) + unidad + '.' : 'Curva de ' + medida + ' (OMS) sin medidas cargadas.';
+  const conEtq = puntos.length <= 6;
+  const dots = puntos.map((p, i) => {
+    const x = X(p.m), y = Y(p.v), ultimo = i === puntos.length - 1;
+    const texto = medida === 'peso' ? num1(p.v) : num1(p.v);
+    const ancla = x > W - R - 24 ? 'end' : 'middle';
+    return '<circle class="crec-pt' + (ultimo ? ' ult' : '') + '" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + (ultimo ? 6 : 4.5) + '"/>'
+      + (conEtq || ultimo ? '<text class="crec-val" x="' + x.toFixed(1) + '" y="' + (y - 10).toFixed(1) + '" text-anchor="' + ancla + '">' + texto + '</text>' : '');
+  }).join('');
+  const desc = puntos.length ? 'Curva de ' + medida + ' de la OMS. Última medida: ' + num1(puntos[puntos.length - 1].v) + ' ' + unidad + '. El detalle está en la tabla de abajo.' : 'Curva de ' + medida + ' de la OMS sin medidas cargadas.';
   return '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(desc) + '">'
+    + '<g class="crec-eje">' + rejilla + ejes + '</g>'
     + '<path class="crec-banda" d="' + area + '"/><path class="crec-p" d="' + linea(p3) + '"/><path class="crec-p" d="' + linea(p97) + '"/><path class="crec-p50" d="' + linea(p50) + '"/>'
-    + trazo + dots + '<g class="crec-eje">' + ejes + '</g></svg>'
-    + '<div class="leyenda crec-ley"><span class="ley"><i class="l-banda"></i>Entre p3 y p97</span><span class="ley"><i class="l-p50"></i>Mediana</span><span class="ley"><i class="l-pt"></i>' + (medida === 'peso' ? 'Peso' : 'Talla') + ' del bebé</span></div>';
+    + '<g class="crec-eje">' + fin(p97, 'p97') + fin(p50, 'p50') + fin(p3, 'p3') + '</g>'
+    + trazo + dots + '</svg>'
+    + '<div class="leyenda crec-ley"><span class="ley"><i class="l-banda"></i>Zona habitual (p3 a p97)</span><span class="ley"><i class="l-pt"></i>' + (medida === 'peso' ? 'Peso' : 'Talla') + ' del bebé</span></div>';
 }
 
 function textoPercentil(p) {
   const x = Math.round(p);
-  return 'Percentil ' + x + (p < 3 ? ' (por debajo del p3: comentalo en la consulta)' : p > 97 ? ' (por encima del p97: comentalo en la consulta)' : '');
+  return 'Percentil ' + x + (p < 3 ? ' · por debajo del p3: comentalo en la consulta' : p > 97 ? ' · por encima del p97: comentalo en la consulta' : ' · dentro de lo habitual');
 }
 
 function renderCrecimiento() {
   const cfg = configVista();
   const n = ahora();
+  const peso = medidaSel === 'peso';
+  const fmt = (r) => (peso ? fmtKg(r.valor) : fmtCm(r.valor));
   document.querySelectorAll('#medidaSel button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.medida === medidaSel)));
   const regs = listaDe(medidaSel).sort((a, b) => (a.dia < b.dia ? -1 : 1));
   const listo = cfg.nacimiento && cfg.sexo;
-  const edad = edadDe(cfg.nacimiento, n.dia);
+  const valorDe = (r) => (peso ? r.valor / 1000 : r.valor / 10);
+  const edadHoy = listo ? edadCurva(cfg, n.dia) : null;
+  const corregida = cfg.semanas && cfg.semanas < 37;
+  const info = [];
+
   if (!listo) {
     $('crecResumen').innerHTML = '<p class="ayuda">Completá la fecha de nacimiento y el sexo en <strong>Ajustes</strong> para ver las curvas y los percentiles.</p>';
     $('crecGrafico').innerHTML = '';
+    $('crecRef').innerHTML = '';
   } else {
-    const pts = regs.map((r) => ({ m: edadCurva(cfg, r.dia), v: medidaSel === 'peso' ? r.valor / 1000 : r.valor / 10, r })).filter((p) => p.m >= 0);
+    const pts = regs.map((r) => ({ m: edadCurva(cfg, r.dia), v: valorDe(r), r: r })).filter((p) => p.m >= 0);
     const ult = pts[pts.length - 1];
     const pc = ult ? percentilOMS(medidaSel, cfg.sexo, ult.m, ult.v) : null;
+    let cambio = '';
+    if (regs.length > 1) {
+      const a = regs[regs.length - 2], b = regs[regs.length - 1];
+      const dias = diaADias(b.dia) - diaADias(a.dia);
+      const dif = b.valor - a.valor;
+      if (dias > 0) cambio = peso
+        ? (dif >= 0 ? '+' : '−') + Math.abs(dif) + ' g en ' + dias + (dias === 1 ? ' día' : ' días') + ' (' + (dif >= 0 ? '+' : '−') + num1(Math.abs(dif) / dias) + ' g por día)'
+        : (dif >= 0 ? '+' : '−') + num1(Math.abs(dif) / 10) + ' cm en ' + dias + (dias === 1 ? ' día' : ' días');
+    }
     $('crecResumen').innerHTML = ult
-      ? '<div class="crec-ult"><span class="num crec-val">' + (medidaSel === 'peso' ? fmtKg(ult.r.valor) : fmtCm(ult.r.valor)) + '</span>'
-        + '<span class="crec-pc">' + (pc ? esc(textoPercentil(pc.p)) : 'Las curvas llegan hasta los 24 meses.') + '</span></div>'
-      : '<p class="ayuda">Todavía no cargaste ' + (medidaSel === 'peso' ? 'el peso' : 'la talla') + '.</p>';
-    $('crecGrafico').innerHTML = svgCrecimiento(medidaSel, cfg.sexo, pts.filter((p) => p.m <= 24.5), Math.max(0, edadCurva(cfg, n.dia) || 0))
-      + (cfg.semanas && cfg.semanas < 37 ? '<p class="ayuda">Curva con edad corregida: nació de ' + cfg.semanas + ' semanas.</p>' : '');
+      ? '<div class="crec-ult"><span class="num crec-val-g">' + fmt(ult.r) + '</span><span class="crec-fecha">' + fechaCorta(ult.r.dia) + ' · ' + edadTxt(diaADias(ult.r.dia) - diaADias(cfg.nacimiento)) + '</span></div>'
+        + '<p class="crec-pc">' + (pc ? esc(textoPercentil(pc.p)) : 'Las curvas llegan hasta los 24 meses.') + '</p>'
+        + (cambio ? '<p class="crec-cambio">Desde la medida anterior: ' + esc(cambio) + '</p>' : '')
+      : '<p class="ayuda">Todavía no cargaste ' + (peso ? 'el peso' : 'la talla') + '.</p>';
+    $('crecGrafico').innerHTML = svgCrecimiento(medidaSel, cfg.sexo, pts.filter((p) => p.m <= 24.5), Math.max(0, edadHoy || 0));
+
+    // Valores de referencia a la edad de hoy
+    if (edadHoy !== null && edadHoy >= 0 && edadHoy <= 24) {
+      $('crecRef').innerHTML = '<div class="grafico-tit">Valores de la OMS a la edad de hoy (' + num1(edadHoy) + ' meses' + (corregida ? ', edad corregida' : '') + ')</div>'
+        + '<div class="refs">' + BANDAS.map((b) => {
+          const v = curvaOMS(medidaSel, cfg.sexo, edadHoy, b[0]);
+          return '<div class="ref' + (b[0] === 'p50' ? ' med' : '') + '"><span class="ref-p">' + b[1] + '</span><span class="num ref-v">' + (peso ? num1(Math.round(v * 100) / 100) + ' kg' : num1(v) + ' cm') + '</span></div>';
+        }).join('') + '</div>';
+    } else $('crecRef').innerHTML = '';
   }
-  const ult5 = regs.slice().reverse().slice(0, 5);
-  $('listaCrec').innerHTML = ult5.map((r) => {
-    const m = cfg.nacimiento ? edadCurva(cfg, r.dia) : null;
-    const pc = listo && m !== null && m >= 0 ? percentilOMS(r.tipo, cfg.sexo, m, r.tipo === 'peso' ? r.valor / 1000 : r.valor / 10) : null;
-    return filaReg(Object.assign({}, r, { pcTxt: pc ? 'p' + Math.round(pc.p) : '' }));
-  }).join('');
+  if (corregida) info.push('Las curvas usan edad corregida: nació de ' + cfg.semanas + ' semanas.');
+
+  // Tabla con todas las medidas
+  const fila = (r) => {
+    const m = listo ? edadCurva(cfg, r.dia) : null;
+    const pc = listo && m !== null && m >= 0 ? percentilOMS(medidaSel, cfg.sexo, m, valorDe(r)) : null;
+    const edad = cfg.nacimiento ? edadTxt(Math.max(0, diaADias(r.dia) - diaADias(cfg.nacimiento))) : '';
+    return '<tr><td><button type="button" class="tabla-btn num" data-reg="' + esc(r.id) + '" aria-label="Corregir la medida del ' + fechaCorta(r.dia) + '">' + fechaCorta(r.dia) + '</button></td>'
+      + '<td>' + esc(edad) + '</td><td class="num"><strong>' + fmt(r) + '</strong></td><td class="num">' + (pc ? 'p' + Math.round(pc.p) : '—') + '</td></tr>';
+  };
+  $('listaCrec').innerHTML = regs.length
+    ? '<table class="tabla"><thead><tr><th>Fecha</th><th>Edad</th><th>' + (peso ? 'Peso' : 'Talla') + '</th><th>Percentil</th></tr></thead><tbody>' + regs.slice().reverse().map(fila).join('') + '</tbody></table>'
+      + (info.length ? '<p class="ayuda">' + esc(info.join(' ')) + '</p>' : '')
+    : '';
 }
 
 // ---------- Salud: vacunas ----------
