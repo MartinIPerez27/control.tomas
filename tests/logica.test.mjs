@@ -257,3 +257,18 @@ test('resumenSemana junta tomas, pañales, sueño y alimentos de lunes a domingo
   assert.deepEqual(r.alimentos, [{ alimento: 'Zapallo', reaccion: 'Bien' }]);
   assert.deepEqual(r.preguntas, ['¿Vitamina D?']);
 });
+
+test('edadCurvaMeses corrige la edad de los prematuros (menos de 37 semanas)', () => {
+  const m = (sem) => L.edadCurvaMeses('2026-06-01', sem, '2026-12-01');
+  assert.ok(Math.abs(m('') - 183 / 30.4375) < 1e-9);          // de término
+  assert.ok(Math.abs(m(38) - 183 / 30.4375) < 1e-9);          // 37 o más: no se corrige
+  assert.ok(Math.abs(m(32) - (183 - 56) / 30.4375) < 1e-9);   // 8 semanas antes
+  assert.ok(L.edadCurvaMeses('2026-12-01', 30, '2026-12-10') < 0);
+  assert.equal(L.edadCurvaMeses('', 32, '2026-12-01'), null);
+});
+test('validarConfig acepta semanas de gestación entre 24 y 42 o vacío', () => {
+  assert.equal(L.validarConfig({ semanas: 32 }).config.semanas, 32);
+  assert.equal(L.validarConfig({ semanas: '36' }).config.semanas, 36);
+  assert.equal(L.validarConfig({ semanas: '' }).config.semanas, '');
+  for (const x of [20, 45, 33.5, 'abc']) assert.equal(L.validarConfig({ semanas: x }).ok, false);
+});

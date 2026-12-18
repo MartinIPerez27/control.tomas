@@ -221,7 +221,7 @@ function renderRacha(tomas, n) {
 }
 
 // ---------- Salud: crecimiento ----------
-function edadMeses(nacimiento, dia) { return (diaADias(dia) - diaADias(nacimiento)) / MES_DIAS; }
+const edadCurva = (cfg, dia) => edadCurvaMeses(cfg.nacimiento, cfg.semanas, dia);
 
 function svgCrecimiento(medida, sexo, puntos, edadActual) {
   const W = 320, H = 200, L = 40, R = 10, T = 10, B = 26;
@@ -268,18 +268,19 @@ function renderCrecimiento() {
     $('crecResumen').innerHTML = '<p class="ayuda">Completá la fecha de nacimiento y el sexo en <strong>Ajustes</strong> para ver las curvas y los percentiles.</p>';
     $('crecGrafico').innerHTML = '';
   } else {
-    const pts = regs.map((r) => ({ m: edadMeses(cfg.nacimiento, r.dia), v: medidaSel === 'peso' ? r.valor / 1000 : r.valor / 10, r })).filter((p) => p.m >= 0);
+    const pts = regs.map((r) => ({ m: edadCurva(cfg, r.dia), v: medidaSel === 'peso' ? r.valor / 1000 : r.valor / 10, r })).filter((p) => p.m >= 0);
     const ult = pts[pts.length - 1];
     const pc = ult ? percentilOMS(medidaSel, cfg.sexo, ult.m, ult.v) : null;
     $('crecResumen').innerHTML = ult
       ? '<div class="crec-ult"><span class="num crec-val">' + (medidaSel === 'peso' ? fmtKg(ult.r.valor) : fmtCm(ult.r.valor)) + '</span>'
         + '<span class="crec-pc">' + (pc ? esc(textoPercentil(pc.p)) : 'Las curvas llegan hasta los 24 meses.') + '</span></div>'
       : '<p class="ayuda">Todavía no cargaste ' + (medidaSel === 'peso' ? 'el peso' : 'la talla') + '.</p>';
-    $('crecGrafico').innerHTML = svgCrecimiento(medidaSel, cfg.sexo, pts.filter((p) => p.m <= 24.5), edad ? edad.dias / MES_DIAS : 0);
+    $('crecGrafico').innerHTML = svgCrecimiento(medidaSel, cfg.sexo, pts.filter((p) => p.m <= 24.5), Math.max(0, edadCurva(cfg, n.dia) || 0))
+      + (cfg.semanas && cfg.semanas < 37 ? '<p class="ayuda">Curva con edad corregida: nació de ' + cfg.semanas + ' semanas.</p>' : '');
   }
   const ult5 = regs.slice().reverse().slice(0, 5);
   $('listaCrec').innerHTML = ult5.map((r) => {
-    const m = cfg.nacimiento ? edadMeses(cfg.nacimiento, r.dia) : null;
+    const m = cfg.nacimiento ? edadCurva(cfg, r.dia) : null;
     const pc = listo && m !== null && m >= 0 ? percentilOMS(r.tipo, cfg.sexo, m, r.tipo === 'peso' ? r.valor / 1000 : r.valor / 10) : null;
     return filaReg(Object.assign({}, r, { pcTxt: pc ? 'p' + Math.round(pc.p) : '' }));
   }).join('');
@@ -456,7 +457,7 @@ function renderMetricas() {
 function textoSemana(r, cfg) {
   const edad = edadDe(cfg.nacimiento, r.fin < ahora().dia ? r.fin : ahora().dia);
   const L = ['Resumen de la semana' + (cfg.nombre ? ' de ' + cfg.nombre : '') + ' · ' + fechaMes(r.inicio) + ' al ' + fechaMes(r.fin)];
-  if (edad) L.push('Edad: ' + edad.meses + (edad.meses === 1 ? ' mes' : ' meses') + ' (' + edad.dias + ' días)');
+  if (edad) L.push('Edad: ' + edad.meses + (edad.meses === 1 ? ' mes' : ' meses') + ' (' + edad.dias + ' días)' + (cfg.semanas ? ' · nació de ' + cfg.semanas + ' semanas' : ''));
   L.push('');
   if (r.tomasTotal) {
     L.push('TOMAS');
@@ -511,6 +512,7 @@ function renderAjustesBebe() {
     : 'Se cuenta desde que terminó la última toma.';
   if (libre($('cfNombre'))) $('cfNombre').value = cfg.nombre;
   if (libre($('cfNacimiento'))) $('cfNacimiento').value = cfg.nacimiento;
+  if (libre($('cfSemanas'))) $('cfSemanas').value = cfg.semanas;
   $('cfSexo').value = cfg.sexo;
   $('cfMeds').innerHTML = cfg.meds.length ? cfg.meds.map((m, i) => '<button type="button" class="pill" data-med-quitar="' + i + '" aria-label="Quitar ' + esc(m) + '">' + esc(m) + icono('cerrar') + '</button>').join('') : '<p class="ayuda">Ninguna todavía.</p>';
   $('ayudaCalendario').innerHTML = datos.calendario
@@ -604,6 +606,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('selIntervalo').addEventListener('change', (e) => cambiarConfig({ intervaloH: Number(e.target.value) }));
   $('cfNombre').addEventListener('change', (e) => cambiarConfig({ nombre: e.target.value }));
   $('cfNacimiento').addEventListener('change', (e) => cambiarConfig({ nacimiento: e.target.value }));
+  $('cfSemanas').addEventListener('change', (e) => cambiarConfig({ semanas: e.target.value })); 
   $('cfSexo').addEventListener('change', (e) => cambiarConfig({ sexo: e.target.value }));
   $('formMed').addEventListener('submit', (e) => {
     e.preventDefault();

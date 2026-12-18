@@ -379,6 +379,11 @@ function validarConfig(c) {
     if (typeof c.nombre !== 'string' || c.nombre.length > 30 || RE_CONTROL.test(c.nombre)) return { ok: false, error: 'Nombre inválido' };
     out.nombre = c.nombre.trim();
   }
+  if ('semanas' in c) {
+    const w = c.semanas === '' ? '' : Number(c.semanas);
+    if (w !== '' && !(Number.isInteger(w) && w >= 24 && w <= 42)) return { ok: false, error: 'Semanas de gestación entre 24 y 42' };
+    out.semanas = w;
+  }
   if ('meds' in c) {
     if (!Array.isArray(c.meds) || c.meds.length > 10) return { ok: false, error: 'Medicación inválida' };
     for (let i = 0; i < c.meds.length; i++) {
@@ -388,7 +393,7 @@ function validarConfig(c) {
   }
   return { ok: true, config: out };
 }
-const CONFIG_DEFECTO = { intervaloModo: 'fijo', intervaloH: INTERVALO_DEFAULT_H, sexo: '', nacimiento: '', nombre: '', meds: [] };
+const CONFIG_DEFECTO = { intervaloModo: 'fijo', intervaloH: INTERVALO_DEFAULT_H, sexo: '', nacimiento: '', semanas: '', nombre: '', meds: [] };
 
 // ---- Métricas de registros ----
 // Pañales por día: { dia: { pis, caca, ambos, mojados, sucios, total } }
@@ -421,6 +426,14 @@ function edadDe(nacimiento, hoy) {
   let meses = (b[0] - a[0]) * 12 + (b[1] - a[1]);
   if (b[2] < a[2]) meses -= 1;
   return { dias: dias, meses: Math.max(0, meses) };
+}
+// Edad en meses para las curvas de crecimiento: si nació antes de las 37 semanas se usa la edad corregida
+// (se descuentan las semanas que le faltaron para las 40). Puede dar negativo si todavía no llegó a la fecha probable de parto.
+function edadCurvaMeses(nacimiento, semanas, dia) {
+  if (!nacimiento || !esDia(nacimiento)) return null;
+  let dias = diaADias(dia) - diaADias(nacimiento);
+  if (semanas && semanas < 37) dias -= (40 - semanas) * 7;
+  return dias / 30.4375;
 }
 function medicadoHoy(regs, nombre, hoy) {
   return regs.some(function (r) { return r.tipo === 'medicacion' && r.dia === hoy && r.texto === nombre; });
@@ -470,7 +483,7 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     RE_DIA, RE_HORA, RE_ID, ML_MAX, INTERVALO_DEFAULT_H, VENTANA_DIAS, DURACION_MAX_MIN, LADOS, TIPOS_REG, TIPOS_SOLO_SERVIDOR, CONFIG_DEFECTO,
     ladoSugerido, intervaloSugerido, intervaloEfectivo, franjaDe, porFranja, avisoRacha, intervaloPorSemana,
-    validarRegistro, validarConfig, panalesPorDia, suenoPorDia, edadDe, medicadoHoy, resumenSemana,
+    validarRegistro, validarConfig, panalesPorDia, suenoPorDia, edadDe, edadCurvaMeses, medicadoHoy, resumenSemana,
     diaADias, diasADia, diaSemana, inicioSemana, esDia, aMinutos, sumarMinutos, minutosHasta,
     leerDia, leerHora, validarToma, ordenar, ultimaToma, proximaToma,
     duracionMin, programadas, numerar, resumenPorDia

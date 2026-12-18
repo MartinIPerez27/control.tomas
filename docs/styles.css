@@ -107,7 +107,7 @@ button, input, select, summary { touch-action: manipulation; font: inherit; colo
 .hero-time { font-size: 2.1rem; font-weight: 700; line-height: 1.1; }
 .hero-sub { font-size: .85rem; opacity: .85; margin-top: 4px; }
 .hero.tarde .hero-time, .hero.tarde .hero-sub { color: var(--hero-late); opacity: 1; }
-.hero-badge { background: rgba(255, 255, 255, .12); padding: 8px 14px; border-radius: 12px; text-align: right; flex-shrink: 0; }
+.hero-badge { background: rgba(255, 255, 255, .12); padding: 8px 14px; border-radius: 12px; text-align: center; flex-shrink: 0; min-width: 76px; }
 .hero-badge-label { font-size: .7rem; text-transform: uppercase; opacity: .8; }
 .hero-badge-val { font-size: 1.5rem; font-weight: 700; }
 

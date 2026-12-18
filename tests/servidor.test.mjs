@@ -322,7 +322,7 @@ test('config: guarda, valida y se devuelve en listar', () => {
   assert.equal(llamar({ accion: 'listar' }).config.intervaloModo, 'fijo');
   const r = llamar({ accion: 'config', cambios: { intervaloModo: 'sugerido', sexo: 'F', nacimiento: '2026-10-01', nombre: 'Luna', meds: ['Vitamina D'] } });
   assert.equal(r.ok, true);
-  assert.deepEqual(r.config, { intervaloModo: 'sugerido', intervaloH: 3, sexo: 'F', nacimiento: '2026-10-01', nombre: 'Luna', meds: ['Vitamina D'] });
+  assert.deepEqual(r.config, { intervaloModo: 'sugerido', intervaloH: 3, sexo: 'F', nacimiento: '2026-10-01', semanas: '', nombre: 'Luna', meds: ['Vitamina D'] });
   assert.equal(llamar({ accion: 'listar' }).config.sexo, 'F');
   for (const malo of [{ sexo: 'X' }, { nacimiento: '2026-02-31' }, { intervaloH: 99 }, { meds: 'x' }, { intervaloModo: 'raro' }, null]) {
     assert.equal(llamar({ accion: 'config', cambios: malo }).ok, false);

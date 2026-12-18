@@ -397,6 +397,9 @@
         <div class="field"><label class="field-label" for="cfNacimiento">Fecha de nacimiento</label><input class="field-input num" id="cfNacimiento" type="date"></div>
         <div class="field"><label class="field-label" for="cfSexo">Sexo (para las curvas de crecimiento)</label>
           <select class="field-input" id="cfSexo"><option value="">Sin indicar</option><option value="F">Femenino</option><option value="M">Masculino</option></select></div>
+        <div class="field"><label class="field-label" for="cfSemanas">Semanas de gestación al nacer (opcional)</label>
+          <input class="field-input num" id="cfSemanas" type="number" inputmode="numeric" min="24" max="42" placeholder="40">
+          <p class="ayuda">Si nació antes de las 37 semanas, las curvas usan la edad corregida. Tu pediatra te dice hasta cuándo conviene usarla.</p></div>
         <div class="field-label">Medicación habitual</div>
         <div class="pills" id="cfMeds"></div>
         <form class="sumar" id="formMed" autocomplete="off">
