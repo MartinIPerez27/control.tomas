@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const L = createRequire(import.meta.url)('../docs/logica.js');
 
-const toma = (id, dia, horaFin, ml = 0) => ({ id, dia, horaFin, ml });
+const toma = (id, dia, horaFin, ml = 0, horaInicio = '') => ({ id, dia, horaInicio, horaFin, ml });
 
 test('sumarMinutos cruza la medianoche, el mes y el año', () => {
   assert.deepEqual(L.sumarMinutos('2026-12-17', '23:30', 180), { dia: '2026-12-18', hora: '02:30' });
@@ -44,11 +44,27 @@ test('minutosHasta: positivo antes de la hora, negativo después', () => {
   assert.equal(L.minutosHasta(p, { dia: '2026-12-16', hora: '23:10' }), 1080);
 });
 
-test('horaCalculada usa la toma anterior por fecha y hora', () => {
-  const t = [toma('a1234567', '2026-12-17', '10:00'), toma('b1234567', '2026-12-17', '13:00')];
-  assert.equal(L.horaCalculada(t, toma('c1234567', '2026-12-17', '13:20'), 3), '16:00');
-  assert.equal(L.horaCalculada(t, toma('d1234567', '2026-12-17', '11:00'), 3), '13:00'); // se cargó tarde
-  assert.equal(L.horaCalculada(t, toma('e1234567', '2026-12-17', '08:00'), 3), '');
+test('programadas: cada toma = fin de la anterior + intervalo (la primera, vacía)', () => {
+  const t = [toma('a1234567', '2026-12-17', '10:00'), toma('b1234567', '2026-12-17', '13:00'), toma('c1234567', '2026-12-17', '23:30')];
+  assert.deepEqual(L.programadas(t, 3), { a1234567: '', b1234567: '13:00', c1234567: '16:00' });
+  // una toma cargada tarde se intercala por hora, no por orden de carga
+  const tarde = [...t, toma('d1234567', '2026-12-17', '11:00')];
+  assert.deepEqual(L.programadas(tarde, 3), { a1234567: '', d1234567: '13:00', b1234567: '14:00', c1234567: '16:00' });
+  assert.equal(L.programadas([toma('e1234567', '2026-12-18', '01:00'), toma('f1234567', '2026-12-17', '23:30')], 3).e1234567, '02:30'); // cruza la medianoche
+});
+
+test('duracionMin: sin inicio es null; cruza la medianoche', () => {
+  assert.equal(L.duracionMin(toma('a1234567', '2026-12-17', '14:20', 0, '14:02')), 18);
+  assert.equal(L.duracionMin(toma('a1234567', '2026-12-18', '00:10', 0, '23:50')), 20);
+  assert.equal(L.duracionMin(toma('a1234567', '2026-12-17', '14:20')), null);
+});
+
+test('inicioSemana y diaSemana (semana de lunes a domingo)', () => {
+  assert.equal(L.diaSemana('2026-12-14'), 0); // lunes
+  assert.equal(L.diaSemana('2026-12-20'), 6); // domingo
+  assert.equal(L.inicioSemana('2026-12-17'), '2026-12-14');
+  assert.equal(L.inicioSemana('2026-12-14'), '2026-12-14');
+  assert.equal(L.inicioSemana('2027-01-01'), '2026-12-28'); // cruza el año
 });
 
 test('numerar cuenta por día y en orden cronológico', () => {
@@ -63,8 +79,17 @@ test('numerar cuenta por día y en orden cronológico', () => {
 test('validarToma acepta una toma correcta y normaliza ml', () => {
   const v = L.validarToma({ id: 'abc-12345', dia: '2026-12-17', horaFin: '14:10', ml: '60', intervaloH: 2.5 }, L.diaADias('2026-12-17'));
   assert.equal(v.ok, true);
-  assert.deepEqual(v.toma, { id: 'abc-12345', dia: '2026-12-17', horaFin: '14:10', ml: 60 });
+  assert.deepEqual(v.toma, { id: 'abc-12345', dia: '2026-12-17', horaInicio: '', horaFin: '14:10', ml: 60 });
   assert.equal(v.intervaloH, 2.5);
+});
+
+test('validarToma: el inicio es opcional y puede ser del día anterior', () => {
+  const base = { id: 'abc-12345', dia: '2026-12-18', horaFin: '00:10', ml: 0 };
+  assert.equal(L.validarToma({ ...base, horaInicio: '23:50' }).toma.horaInicio, '23:50');
+  assert.equal(L.validarToma({ ...base, horaInicio: '' }).ok, true);
+  assert.equal(L.validarToma({ ...base }).toma.horaInicio, '');
+  // editar una toma vieja sin tocar su fecha: sin ventana de fechas
+  assert.equal(L.validarToma({ ...base, dia: '2026-01-05' }).ok, true);
 });
 
 test('validarToma rechaza lo que podría romper la planilla o la pantalla', () => {
@@ -85,21 +110,36 @@ test('validarToma rechaza lo que podría romper la planilla o la pantalla', () =
     { ...base, dia: '2062-12-17' },                // typo de año: rompería la "última toma"
     { ...base, dia: '2026-10-01' },                // más de 30 días atrás
     { ...base, intervaloH: 99 },
+    { ...base, horaInicio: '25:00' },
+    { ...base, horaInicio: '<b>' },
+    { ...base, horaInicio: '08:00' },              // 6 h 10 min antes del fin: tipeo
     null,
   ];
   for (const m of malos) assert.equal(L.validarToma(m, hoy).ok, false, JSON.stringify(m));
 });
 
-test('resumenPorDia cuenta solo-teta y complemento', () => {
+test('resumenPorDia: solo-teta vs complemento, duración e intervalo medio', () => {
   const r = L.resumenPorDia([
-    toma('a1234567', '2026-12-17', '08:00', 0),
-    toma('b1234567', '2026-12-17', '11:00', 60),
+    toma('a1234567', '2026-12-17', '08:00', 0, '07:40'),
+    toma('b1234567', '2026-12-17', '11:00', 60, '10:50'),
     toma('c1234567', '2026-12-17', '14:00', 90),
     toma('d1234567', '2026-12-16', '23:00', 0),
   ]);
-  assert.deepEqual(r[0], { dia: '2026-12-17', totalTomas: 3, soloTeta: 1, conComplemento: 2, totalMl: 150, promedioMl: 75, primeraToma: '08:00', ultimaToma: '14:00' });
+  assert.deepEqual(r[0], {
+    dia: '2026-12-17', totalTomas: 3, soloTeta: 1, conComplemento: 2, totalMl: 150, promedioMl: 75,
+    primeraToma: '08:00', ultimaToma: '14:00',
+    duracionMediaMin: 15,    // (20 + 10) / 2: solo cuentan las tomas que tienen inicio
+    intervaloMedioMin: 300,  // (23:00→08:00 = 540, 180, 180) / 3
+  });
   assert.equal(r[1].dia, '2026-12-16'); // más nuevo primero
   assert.equal(r[1].promedioMl, 0);
+  assert.equal(r[1].duracionMediaMin, null);
+  assert.equal(r[1].intervaloMedioMin, null);
+});
+
+test('intervalo medio ignora huecos de más de 12 h', () => {
+  const r = L.resumenPorDia([toma('a1234567', '2026-12-15', '08:00'), toma('b1234567', '2026-12-17', '08:00'), toma('c1234567', '2026-12-17', '11:00')]);
+  assert.equal(r[0].intervaloMedioMin, 180); // el salto de 48 h no entra
 });
 
 test('leerHora entiende lo que Sheets muestra, 24 h o AM/PM', () => {

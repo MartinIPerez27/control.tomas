@@ -5,8 +5,10 @@
 const TZ = 'America/Argentina/Buenos_Aires';
 const HOJA_TOMAS = 'Tomas';
 const HOJA_MEDICIONES = 'Mediciones';
-const COLS = 6; // DIA, TOMA NUMERO, HORA CALCULADA, HORA FINALIZACION, CANTIDAD (ML), ID
-const DIAS_HISTORIAL = 60; // cuántos días devuelve la API a la app
+const COLS = 7; // DIA, TOMA NUMERO, HORA CALCULADA, HORA FINALIZACION, CANTIDAD (ML), ID, HORA INICIO
+const COL_ID = 6;
+const DIAS_HISTORIAL = 60; // cuántos días devuelve la API si la app no pide otra cosa
+const DIAS_MAX = 400;
 
 // ---------- Entrada ----------
 
@@ -25,8 +27,9 @@ function doPost(e) {
 
   try {
     switch (req.accion) {
-      case 'listar': return json(listar());
+      case 'listar': return json(listar(req));
       case 'crear': return json(crear(req));
+      case 'editar': return json(editar(req));
       case 'borrar': return json(borrar(req));
       default: return json({ ok: false, error: 'accion' });
     }
@@ -65,14 +68,14 @@ function claveValida(recibida) {
 
 // ---------- Acciones ----------
 
-function listar() {
+function listar(req) {
   inicializarHojas();
   const sheet = hoja(HOJA_TOMAS);
   let tomas = leerTomas(sheet);
   if (tomas.some(function (t) { return !t.id; })) {
     tomas = conLock(function () { asegurarIds(sheet); return leerTomas(sheet); });
   }
-  return respuesta(tomas);
+  return respuesta(tomas, req.dias);
 }
 
 function crear(req) {
@@ -83,17 +86,40 @@ function crear(req) {
     const tomas = leerTomas(sheet);
 
     // Reintento de una toma que ya se guardó (red caída justo antes de la respuesta): no duplicar.
-    if (tomas.some(function (t) { return t.id === req.id; })) return respuesta(tomas);
+    if (tomas.some(function (t) { return t.id === req.id; })) return respuesta(tomas, req.dias);
 
     const v = validarToma(req, diaADias(hoyAR()));
     if (!v.ok) return { ok: false, error: 'datos', detalle: v.error, permanente: true };
 
-    const calc = horaCalculada(tomas, v.toma, v.intervaloH);
     const rng = sheet.getRange(sheet.getLastRow() + 1, 1, 1, COLS);
-    rng.setNumberFormats([['@', '0', '@', '@', '0', '@']]); // texto ANTES de escribir: Sheets no convierte las horas
-    rng.setValues([[v.toma.dia, 0, calc, v.toma.horaFin, v.toma.ml, v.toma.id]]);
+    rng.setNumberFormats([['@', '0', '@', '@', '0', '@', '@']]); // texto ANTES de escribir: Sheets no convierte las horas
+    rng.setValues([[v.toma.dia, 0, '', v.toma.horaFin, v.toma.ml, v.toma.id, v.toma.horaInicio]]);
 
-    return respuesta(refrescarDerivados(sheet));
+    return respuesta(refrescarDerivados(sheet, v.intervaloH), req.dias);
+  });
+}
+
+function editar(req) {
+  return conLock(function () {
+    inicializarHojas();
+    const sheet = hoja(HOJA_TOMAS);
+    asegurarIds(sheet);
+    const actual = leerTomas(sheet).filter(function (x) { return x.id === req.id; })[0];
+    if (!actual) {
+      return { ok: false, error: 'no_existe', detalle: 'Esa toma ya no existe (¿se borró desde otro celular?)', permanente: true };
+    }
+    // La ventana de fechas solo se exige si cambia el día: se puede corregir una toma vieja sin tocar su fecha.
+    const v = validarToma(req, req.dia === actual.dia ? null : diaADias(hoyAR()));
+    if (!v.ok) return { ok: false, error: 'datos', detalle: v.error, permanente: true };
+
+    const escribir = function (col, valor, formato) {
+      sheet.getRange(actual.row, col).setNumberFormat(formato).setValue(valor);
+    };
+    escribir(1, v.toma.dia, '@');
+    escribir(4, v.toma.horaFin, '@');
+    escribir(5, v.toma.ml, '0');
+    escribir(7, v.toma.horaInicio, '@');
+    return respuesta(refrescarDerivados(sheet, v.intervaloH), req.dias);
   });
 }
 
@@ -104,9 +130,9 @@ function borrar(req) {
     asegurarIds(sheet);
     const tomas = leerTomas(sheet);
     const t = tomas.filter(function (x) { return x.id === req.id; })[0];
-    if (!t) return respuesta(tomas); // ya no estaba: borrar es idempotente
+    if (!t) return respuesta(tomas, req.dias); // ya no estaba: borrar es idempotente
     sheet.deleteRow(t.row);
-    return respuesta(refrescarDerivados(sheet));
+    return respuesta(refrescarDerivados(sheet, intervaloDe(req)), req.dias);
   });
 }
 
@@ -143,12 +169,13 @@ function inicializarHojas() {
     } else {
       tomas = ss.insertSheet(HOJA_TOMAS);
     }
-    tomas.getRange(1, 1, 1, COLS).setValues([['DIA', 'TOMA NUMERO', 'HORA CALCULADA', 'HORA FINALIZACION', 'CANTIDAD (ML)', 'ID']]);
+    tomas.getRange(1, 1, 1, COLS).setValues([['DIA', 'TOMA NUMERO', 'HORA CALCULADA', 'HORA FINALIZACION', 'CANTIDAD (ML)', 'ID', 'HORA INICIO']]);
     tomas.getRange(1, 1, 1, COLS).setFontWeight('bold');
     tomas.setFrozenRows(1);
-  } else if (!tomas.getRange(1, COLS).getValue()) {
-    // Planilla de la versión anterior (5 columnas): agregar el encabezado ID.
-    tomas.getRange(1, COLS).setValue('ID').setFontWeight('bold');
+  } else {
+    // Planilla de una versión anterior: agregar los encabezados nuevos (ID, HORA INICIO) si faltan.
+    if (!tomas.getRange(1, COL_ID).getValue()) tomas.getRange(1, COL_ID).setValue('ID').setFontWeight('bold');
+    if (!tomas.getRange(1, 7).getValue()) tomas.getRange(1, 7).setValue('HORA INICIO').setFontWeight('bold');
   }
 
   if (!ss.getSheetByName(HOJA_MEDICIONES)) {
@@ -177,7 +204,7 @@ function leerTomas(sheet) {
       row: i + 2,
       id: String(v[5] || '').trim(),
       dia: dia,
-      horaCalc: leerHora(d[2]),
+      horaInicio: leerHora(d[6]),
       horaFin: horaFin,
       ml: Number(v[4]) || 0
     });
@@ -189,22 +216,28 @@ function leerTomas(sheet) {
 function asegurarIds(sheet) {
   const n = sheet.getLastRow() - 1;
   if (n < 1) return;
-  const rng = sheet.getRange(2, COLS, n, 1);
+  const rng = sheet.getRange(2, COL_ID, n, 1);
   const ids = rng.getValues();
   if (ids.every(function (r) { return String(r[0] || '').trim(); })) return;
   rng.setNumberFormat('@');
   rng.setValues(ids.map(function (r) { return [String(r[0] || '').trim() || Utilities.getUuid()]; }));
 }
 
-// Renumera las tomas por día y reescribe la pestaña Mediciones. Devuelve las tomas leídas.
+// Recalcula lo derivado: número de toma por día (col B), hora calculada (col C) y la pestaña Mediciones.
+// Devuelve las tomas leídas. La hora calculada usa el intervalo vigente de la app, para todo el historial.
 // shortcut: reescribe todo en cada cambio; con ~8 tomas por día son pocos miles de filas en años.
-function refrescarDerivados(sheet) {
+function refrescarDerivados(sheet, intervaloH) {
   const tomas = leerTomas(sheet);
-  const nums = numerar(tomas);
   if (tomas.length) {
-    const rng = sheet.getRange(2, 2, sheet.getLastRow() - 1, 1);
+    const nums = numerar(tomas);
+    const prog = programadas(tomas, intervaloH);
+    const rng = sheet.getRange(2, 2, sheet.getLastRow() - 1, 2);
     const actual = rng.getValues();
-    tomas.forEach(function (t) { actual[t.row - 2][0] = nums[t.id]; });
+    tomas.forEach(function (t) {
+      actual[t.row - 2][0] = nums[t.id];
+      actual[t.row - 2][1] = prog[t.id];
+    });
+    rng.setNumberFormats(actual.map(function () { return ['0', '@']; }));
     rng.setValues(actual);
   }
   escribirMediciones(tomas);
@@ -224,14 +257,23 @@ function escribirMediciones(tomas) {
   rng.setValues(filas);
 }
 
-function respuesta(tomas) {
+function intervaloDe(req) {
+  const h = Number(req && req.intervaloH);
+  return h >= 1 && h <= 8 ? h : INTERVALO_DEFAULT_H;
+}
+
+// `dias`: cuántos días hacia atrás devolver (la app pide más cuando el usuario baja en el historial).
+function respuesta(tomas, dias) {
+  dias = Math.min(DIAS_MAX, Math.max(1, Math.floor(Number(dias)) || DIAS_HISTORIAL));
   const hoy = hoyAR();
-  const desde = sumarMinutos(hoy, '00:00', -DIAS_HISTORIAL * 1440).dia;
+  const desde = sumarMinutos(hoy, '00:00', -dias * 1440).dia;
   return {
     ok: true,
     hoy: hoy,
+    desde: desde,
+    hayMas: tomas.some(function (t) { return t.dia < desde; }), // hay tomas más viejas que la ventana
     tomas: tomas
       .filter(function (t) { return t.dia >= desde; })
-      .map(function (t) { return { id: t.id, dia: t.dia, horaFin: t.horaFin, ml: t.ml }; })
+      .map(function (t) { return { id: t.id, dia: t.dia, horaInicio: t.horaInicio, horaFin: t.horaFin, ml: t.ml }; })
   };
 }
