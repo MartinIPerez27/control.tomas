@@ -12,6 +12,10 @@ const ICONOS = {
   ajustes: 'adjustments', empezar: 'player-play', listo: 'check', editar: 'pencil', borrar: 'trash',
   cerrar: 'x', sync: 'refresh', abajo: 'chevron-down', calendario: 'calendar', cronometro: 'stopwatch',
   intervalo: 'hourglass', programada: 'bell', noche: 'moon-stars', gota: 'droplet', historial: 'history',
+  panal: 'diaper', caca: 'poo', sueno: 'zzz', medicacion: 'pill', vacuna: 'vaccine', temperatura: 'thermometer',
+  talla: 'ruler-measure', peso: 'scale', camara: 'camera', nota: 'notes', llanto: 'mood-cry', mas: 'plus',
+  alimento: 'apple', pregunta: 'message-question', pediatra: 'stethoscope', turno: 'calendar-event',
+  compartir: 'share', copiar: 'copy', hito: 'flag', foto: 'photo', salud: 'heartbeat', alerta: 'alert-triangle', luna: 'moon',
 };
 
 const simbolos = Object.entries(ICONOS).map(([id, nombre]) => {

@@ -2,7 +2,7 @@
 /* Control de Tomas — PWA. Las reglas de negocio están en logica.js. */
 
 const TZ_AR = 'America/Argentina/Buenos_Aires';
-const LS = { cfg: 'tomas_cfg', datos: 'tomas_datos', cola: 'tomas_cola', ajustes: 'tomas_ajustes', tema: 'tomas_tema', curso: 'tomas_curso' };
+const LS = { cfg: 'tomas_cfg', datos: 'tomas_datos', cola: 'tomas_cola', ajustes: 'tomas_ajustes', tema: 'tomas_tema', curso: 'tomas_curso', sueno: 'tomas_sueno' };
 const RE_URL_API = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+\/|macros\/)s\/[\w-]+\/exec$/;
 const ML_OPCIONES = [0, 30, 60, 90, 120];
 const DIAS_POR_PAGINA = 14;
@@ -17,10 +17,12 @@ const icono = (id, extra) => '<svg class="ic' + (extra ? ' ' + extra : '') + '" 
 
 // ---------- Estado ----------
 let cfg = cargar(LS.cfg, null);                              // { url, clave }
-let datos = Object.assign({ tomas: [], hayMas: false }, cargar(LS.datos, {})); // lo que confirmó la planilla
+let datos = Object.assign({ tomas: [], registros: [], config: null, calendario: false, hayMas: false }, cargar(LS.datos, {})); // lo que confirmó la planilla
 let cola = cargar(LS.cola, []);                              // operaciones que esperan red: crear / editar / borrar
-let ajustes = Object.assign({ intervaloH: INTERVALO_DEFAULT_H, dias: 60, rango: 7 }, cargar(LS.ajustes, {}));
-let enCurso = cargar(LS.curso, null);                        // { dia, hora }: toma empezada, todavía sin terminar
+let ajustes = Object.assign({ dias: 60, rango: 7, madrugada: 'auto' }, cargar(LS.ajustes, {})); // (intervaloH viejo: se migra a la planilla)
+let enCurso = cargar(LS.curso, null);                        // { dia, hora, tramos }: toma empezada; tramos = cronómetro por lado [{ l, t0, t1 }]
+let ladoSel = '';                                            // lado elegido para la toma que se va a guardar
+let edLado = '';
 const ocultas = new Set();                                   // borradas en la ventana de "Deshacer"
 const expandidos = new Set();                                // días abiertos en el historial
 const sync = { activo: false, otra: false, completa: false, error: false };
@@ -43,16 +45,42 @@ function tomasVista() {
   cola.forEach((o) => {
     if (o.op === 'crear') {
       if (!lista.some((t) => t.id === o.id)) {
-        lista.push({ id: o.id, dia: o.dia, horaInicio: o.horaInicio || '', horaFin: o.horaFin, ml: Number(o.ml), pendiente: true });
+        lista.push({ id: o.id, dia: o.dia, horaInicio: o.horaInicio || '', horaFin: o.horaFin, ml: Number(o.ml), lado: o.lado || '', minI: o.minI || 0, minD: o.minD || 0, pendiente: true });
       }
     } else if (o.op === 'editar') {
       const t = lista.find((x) => x.id === o.id);
-      if (t) Object.assign(t, { dia: o.dia, horaInicio: o.horaInicio || '', horaFin: o.horaFin, ml: Number(o.ml), pendiente: true });
+      if (t) Object.assign(t, { dia: o.dia, horaInicio: o.horaInicio || '', horaFin: o.horaFin, ml: Number(o.ml), lado: o.lado || '', minI: o.minI || 0, minD: o.minD || 0, pendiente: true });
     } else if (o.op === 'borrar') {
       lista = lista.filter((t) => t.id !== o.id);
     }
   });
   return lista.filter((t) => !ocultas.has(t.id));
+}
+
+// Ajustes compartidos: lo de la planilla + los cambios que esperan red.
+function configVista() {
+  const c = Object.assign({}, CONFIG_DEFECTO, datos.config || {});
+  cola.forEach((o) => { if (o.op === 'config') Object.assign(c, o.cambios); });
+  return c;
+}
+// Tiempo entre tomas vigente: el fijo, o el sugerido si se eligió y hay datos suficientes.
+function intervaloH() { return intervaloEfectivo(configVista(), tomasVista(), ahora().dia); }
+
+const CAMPOS_REG = ['tipo', 'dia', 'hora', 'horaFin', 'valor', 'texto', 'texto2'];
+function registrosVista() {
+  let lista = datos.registros.map((r) => Object.assign({}, r));
+  const campos = (o) => { const x = {}; CAMPOS_REG.forEach((k) => { x[k] = o[k]; }); return x; };
+  cola.forEach((o) => {
+    if (o.op === 'regCrear') {
+      if (!lista.some((r) => r.id === o.id)) lista.push(Object.assign({ id: o.id, pendiente: true }, campos(o)));
+    } else if (o.op === 'regEditar') {
+      const r = lista.find((x) => x.id === o.id);
+      if (r) Object.assign(r, campos(o), { pendiente: true });
+    } else if (o.op === 'regBorrar') {
+      lista = lista.filter((r) => r.id !== o.id);
+    }
+  });
+  return lista.filter((r) => !ocultas.has(r.id));
 }
 
 function duracion(min) {
@@ -78,6 +106,12 @@ function renderTodo() {
   renderHoy();
   renderResumen();
   renderEstado();
+  renderLado();
+  renderBebe();
+  renderSalud();
+  renderMetricas();
+  renderAjustesBebe();
+  aplicarModoMadrugada();
 }
 
 function renderHero() {
@@ -86,8 +120,9 @@ function renderHero() {
   $('heroNum').textContent = tomas.filter((t) => t.dia === n.dia).length + 1;
   renderEnCurso(n);
 
+  renderRacha(tomas, n);
   const hero = $('hero');
-  const prox = proximaToma(tomas, ajustes.intervaloH);
+  const prox = proximaToma(tomas, intervaloH());
   if (!prox) {
     hero.classList.remove('tarde');
     $('heroHora').textContent = '--:--';
@@ -102,6 +137,11 @@ function renderHero() {
     + ' · la última terminó a las ' + ultimaToma(tomas).horaFin;
 }
 
+function minutosLado(ms) {
+  const r = { I: 0, D: 0 };
+  ((enCurso && enCurso.tramos) || []).forEach((t) => { r[t.l] += ((t.t1 || ms) - t.t0) / 60000; });
+  return r;
+}
 function renderEnCurso(n) {
   n = n || ahora();
   if (enCurso) {
@@ -112,10 +152,49 @@ function renderEnCurso(n) {
       aviso('Se descartó una toma en curso de hace más de 4 h');
     } else {
       $('enCursoTexto').textContent = 'En curso desde las ' + enCurso.hora + ' · ' + duracion(min);
+      const m = minutosLado(Date.now());
+      const abierto = (enCurso.tramos || []).find((t) => t.t1 == null);
+      $('relojI').textContent = Math.floor(m.I) + ' min';
+      $('relojD').textContent = Math.floor(m.D) + ' min';
+      document.querySelectorAll('[data-lado-reloj]').forEach((b) => b.setAttribute('aria-pressed', String(!!abierto && abierto.l === b.dataset.ladoReloj)));
     }
   }
   $('enCurso').hidden = !enCurso;
+  $('ladosReloj').hidden = !enCurso;
+  $('ayudaReloj').hidden = !enCurso;
   $('btnEmpezar').hidden = !!enCurso;
+}
+
+const LADO_NOMBRE = { I: 'izquierda', D: 'derecha', A: 'ambas' };
+function renderLado() {
+  document.querySelectorAll('#ladoPills .pill').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.lado === ladoSel)));
+  const sug = ladoSugerido(tomasVista());
+  document.querySelectorAll('#ladoPills .pill').forEach((b) => b.classList.toggle('sugerido', !!sug && b.dataset.lado === sug));
+  $('ladoHint').hidden = !sug;
+  if (sug) $('ladoHint').textContent = 'Le toca la ' + LADO_NOMBRE[sug] + ' (la contraria a la última).';
+}
+// Lado según qué lados se usaron (no según los minutos redondeados): ambos = 'A'.
+function ladoDeTramos() {
+  const ts = (enCurso && enCurso.tramos) || [];
+  const i = ts.some((t) => t.l === 'I'), d = ts.some((t) => t.l === 'D');
+  return i && d ? 'A' : i ? 'I' : d ? 'D' : '';
+}
+function ladoReloj(l) {
+  if (!enCurso) return;
+  const ms = Date.now();
+  enCurso.tramos = enCurso.tramos || [];
+  const abierto = enCurso.tramos.find((t) => t.t1 == null);
+  if (abierto) abierto.t1 = ms;
+  if (!abierto || abierto.l !== l) enCurso.tramos.push({ l, t0: ms, t1: null });   // tocar el lado activo = pausa
+  guardarLS(LS.curso, enCurso);
+  ladoSel = ladoDeTramos() || ladoSel;
+  renderEnCurso();
+  renderLado();
+}
+function ladoTxt(t) {
+  if (!t.lado) return '';
+  if (t.minI || t.minD) return [t.minI ? 'Izq. ' + t.minI : '', t.minD ? 'Der. ' + t.minD : ''].filter(Boolean).join(' · ') + ' min';
+  return { I: 'Izquierda', D: 'Derecha', A: 'Ambas' }[t.lado];
 }
 
 function filaHTML(t, nums, prog) {
@@ -123,6 +202,7 @@ function filaHTML(t, nums, prog) {
   const dur = duracionMin(t);
   const arriba = [];
   if (dur !== null) arriba.push('<span>' + icono('cronometro', 'ic-s') + duracion(dur) + '</span>');
+  if (t.lado) arriba.push('<span>' + icono('teta', 'ic-s') + esc(ladoTxt(t)) + '</span>');
   if (prog[t.id]) arriba.push('<span>' + icono('programada', 'ic-s') + 'Programada ' + esc(prog[t.id]) + '</span>');
   const horas = t.horaInicio ? esc(t.horaInicio) + ' → ' + esc(t.horaFin) : 'Terminó ' + esc(t.horaFin);
   return '<button type="button" class="fila" data-editar="' + esc(t.id) + '" aria-label="Editar la toma de las ' + esc(t.horaFin) + '">'
@@ -139,7 +219,7 @@ function filaHTML(t, nums, prog) {
 function renderHoy() {
   const n = ahora();
   const tomas = tomasVista();
-  const nums = numerar(tomas), prog = programadas(tomas, ajustes.intervaloH);
+  const nums = numerar(tomas), prog = programadas(tomas, intervaloH());
   const lista = ordenar(tomas.filter((t) => t.dia === n.dia)).reverse();
   $('ayudaEditar').hidden = !lista.length;
   $('listaHoy').innerHTML = lista.length
@@ -207,7 +287,7 @@ function renderResumen() {
 }
 
 function renderHistorial(resumen, tomas, n) {
-  const nums = numerar(tomas), prog = programadas(tomas, ajustes.intervaloH);
+  const nums = numerar(tomas), prog = programadas(tomas, intervaloH());
   const visibles = resumen.slice(0, diasHistorial);
   let html = '', semana = null;
   const semanas = {};
@@ -295,7 +375,7 @@ function enlazarPills(contenedor, input) {
 
 function empezar() {
   const n = ahora();
-  enCurso = { dia: n.dia, hora: n.hora };
+  enCurso = { dia: n.dia, hora: n.hora, tramos: [] };
   guardarLS(LS.curso, enCurso);
   horaEditada = false;
   renderEnCurso(n);
@@ -313,10 +393,17 @@ function guardar() {
   const n = ahora();
   let dia = n.dia, horaFin = n.hora, horaInicio = enCurso ? enCurso.hora : '';   // la hora se toma AL TOCAR, no al abrir la app
   if (horaEditada) { dia = $('inputDia').value; horaFin = $('inputHora').value; horaInicio = $('inputInicio').value; }
+  let lado = ladoSel, minI = 0, minD = 0;
+  if (enCurso && enCurso.tramos && enCurso.tramos.length) {
+    const m = minutosLado(Date.now());
+    minI = Math.min(DURACION_MAX_MIN, Math.round(m.I)); minD = Math.min(DURACION_MAX_MIN, Math.round(m.D));
+    lado = ladoDeTramos() || ladoSel;
+  }
   const op = {
     op: 'crear', id: nuevoId(), dia, horaInicio, horaFin,
     ml: $('inputMl').value === '' ? 0 : Number($('inputMl').value),
-    intervaloH: ajustes.intervaloH,
+    lado, minI, minD,
+    intervaloH: intervaloH(),
   };
   const v = validarToma(op, diaADias(n.dia));
   if (!v.ok) { aviso(v.error); return; }
@@ -326,6 +413,7 @@ function guardar() {
   enCurso = null;
   localStorage.removeItem(LS.curso);
   setMl('mlPills', 'inputMl', 0);
+  ladoSel = '';
   horaEditada = false;
   $('detalles').open = false;
   renderTodo();
@@ -342,8 +430,15 @@ function abrirEditar(id) {
   $('edInicio').value = t.horaInicio || '';
   $('edFin').value = t.horaFin;
   setMl('edPills', 'edMl', t.ml);
+  edLado = t.lado || '';
+  pintarLadoEd();
+  $('edMinI').value = t.minI || 0;
+  $('edMinD').value = t.minD || 0;
   $('dlgError').hidden = true;
   $('dlgEditar').showModal();
+}
+function pintarLadoEd() {
+  document.querySelectorAll('#edLadoPills .pill').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.lado === edLado)));
 }
 function guardarEdicion(e) {
   e.preventDefault();
@@ -351,7 +446,8 @@ function guardarEdicion(e) {
   if (!original) { $('dlgEditar').close(); return; }
   const op = {
     op: 'editar', id: editandoId, dia: $('edDia').value, horaInicio: $('edInicio').value, horaFin: $('edFin').value,
-    ml: $('edMl').value === '' ? 0 : Number($('edMl').value), intervaloH: ajustes.intervaloH,
+    ml: $('edMl').value === '' ? 0 : Number($('edMl').value), intervaloH: intervaloH(),
+    lado: edLado, minI: Number($('edMinI').value) || 0, minD: Number($('edMinD').value) || 0,
   };
   // La ventana de fechas solo cuenta si se cambia el día: corregir una toma vieja no la toca.
   const v = validarToma(op, op.dia === original.dia ? null : diaADias(ahora().dia));
@@ -369,7 +465,7 @@ function borrar(id) {
   ocultas.add(id);
   renderTodo();
   const timer = setTimeout(() => {
-    cola.push({ op: 'borrar', id, intervaloH: ajustes.intervaloH });  // primero a la cola, después se saca de "ocultas": nunca reaparece
+    cola.push({ op: 'borrar', id, intervaloH: intervaloH() });  // primero a la cola, después se saca de "ocultas": nunca reaparece
     guardarCola();
     ocultas.delete(id);
     renderTodo();
@@ -403,14 +499,37 @@ async function llamar(cuerpo, conf) {
 // La respuesta reemplaza lo que cae dentro de su ventana (desde…hoy); lo más viejo ya cargado se conserva.
 function aplicarRespuesta(r, ventanaCompleta) {
   datos.tomas = datos.tomas.filter((t) => t.dia < r.desde).concat(r.tomas);
+  // Los registros "permanentes" (peso, vacunas, notas…) vienen siempre completos; el resto, solo los de la ventana.
+  datos.registros = datos.registros.filter((x) => !(TIPOS_REG[x.tipo].permanente || x.dia >= r.desde)).concat(r.registros || []);
+  if (r.config) datos.config = r.config;
+  datos.calendario = !!r.calendario;
   if (ventanaCompleta) datos.hayMas = !!r.hayMas;
   guardarLS(LS.datos, datos);
 }
 
 function cuerpoDe(o) {
-  const comun = { dias: ajustes.dias, intervaloH: o.intervaloH || ajustes.intervaloH };
+  const comun = { dias: ajustes.dias, intervaloH: o.intervaloH || intervaloH() };
   if (o.op === 'borrar') return Object.assign({ accion: 'borrar', id: o.id }, comun);
-  return Object.assign({ accion: o.op, id: o.id, dia: o.dia, horaInicio: o.horaInicio || '', horaFin: o.horaFin, ml: o.ml }, comun);
+  if (o.op === 'regBorrar') return Object.assign({ accion: 'regBorrar', id: o.id }, comun);
+  if (o.op === 'config') return Object.assign({ accion: 'config', cambios: o.cambios }, comun);
+  if (o.op === 'regCrear' || o.op === 'regEditar') {
+    const c = { accion: o.op, id: o.id };
+    CAMPOS_REG.forEach((k) => { c[k] = o[k]; });
+    return Object.assign(c, comun);
+  }
+  return Object.assign({ accion: o.op, id: o.id, dia: o.dia, horaInicio: o.horaInicio || '', horaFin: o.horaFin, ml: o.ml, lado: o.lado || '', minI: o.minI || 0, minD: o.minD || 0 }, comun);
+}
+
+// Versiones anteriores guardaban el tiempo entre tomas en cada celular: se pasa a la planilla una vez.
+function migrarIntervalo() {
+  if (ajustes.intervaloH == null || !datos.config) return;
+  const h = Number(ajustes.intervaloH);
+  delete ajustes.intervaloH;
+  guardarLS(LS.ajustes, ajustes);
+  if (h !== INTERVALO_DEFAULT_H && h >= 1 && h <= 8 && datos.config.intervaloH === INTERVALO_DEFAULT_H) {
+    cola.push({ op: 'config', cambios: { intervaloH: h } });
+    guardarCola();
+  }
 }
 
 // completa = true: pide toda la ventana de días. Si no, solo los últimos días (sondeo barato).
@@ -435,6 +554,7 @@ async function sincronizar(completa) {
       sync.completa = false;
       const r = await llamar({ accion: 'listar', dias: total ? ajustes.dias : DIAS_SONDEO });
       aplicarRespuesta(r, total);
+      migrarIntervalo();
       renderTodo();
     } while (sync.otra);
     sync.error = false;
@@ -462,8 +582,9 @@ function mostrarApp() {
   sincronizar(true);
 }
 
+const TABS = ['tomas', 'bebe', 'med', 'salud', 'ajustes'];
 function cambiarTab(nombre) {
-  ['tomas', 'med', 'ajustes'].forEach((t) => {
+  TABS.forEach((t) => {
     const activa = t === nombre;
     $('vista-' + t).hidden = !activa;
     const b = $('tab-' + t);
@@ -491,6 +612,9 @@ document.addEventListener('DOMContentLoaded', () => {
   pintarPills('mlPills'); pintarPills('edPills');
   setMl('mlPills', 'inputMl', 0);
   enlazarPills('mlPills', 'inputMl'); enlazarPills('edPills', 'edMl');
+  $('ladoPills').addEventListener('click', (e) => { const b = e.target.closest('.pill'); if (b) { ladoSel = ladoSel === b.dataset.lado ? '' : b.dataset.lado; renderLado(); } });
+  $('ladosReloj').addEventListener('click', (e) => { const b = e.target.closest('[data-lado-reloj]'); if (b) ladoReloj(b.dataset.ladoReloj); });
+  $('edLadoPills').addEventListener('click', (e) => { const b = e.target.closest('.pill'); if (b) { edLado = b.dataset.lado; pintarLadoEd(); } });
   $('btnGuardar').addEventListener('click', guardar);
   $('btnEmpezar').addEventListener('click', empezar);
   $('btnCancelarCurso').addEventListener('click', cancelarCurso);
@@ -544,7 +668,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Pestañas (con flechas del teclado)
-  const tabs = ['tomas', 'med', 'ajustes'];
+  const tabs = TABS;
   tabs.forEach((t, i) => {
     $('tab-' + t).addEventListener('click', () => cambiarTab(t));
     $('tab-' + t).addEventListener('keydown', (e) => {
@@ -556,8 +680,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // Ajustes
-  $('selIntervalo').value = String(ajustes.intervaloH);
-  $('selIntervalo').addEventListener('change', (e) => { ajustes.intervaloH = Number(e.target.value); guardarLS(LS.ajustes, ajustes); renderTodo(); });
   $('selTema').value = localStorage.getItem(LS.tema) || 'auto';
   $('selTema').addEventListener('change', (e) => { localStorage.setItem(LS.tema, e.target.value); window.aplicarTema(); });
   $('chipEstado').addEventListener('click', () => sincronizar(true));
@@ -581,7 +703,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const r = await llamar({ accion: 'listar', dias: ajustes.dias }, { url, clave });
       cfg = { url, clave };
       guardarLS(LS.cfg, cfg);
-      datos = { tomas: [], hayMas: false };
+      datos = { tomas: [], registros: [], config: null, calendario: false, hayMas: false };
       aplicarRespuesta(r, true);
       $('setupClave').value = '';
       mostrarApp();
@@ -615,7 +737,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Al volver a la app: refrescar (la hora y lo que cargó el otro celular)
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { renderTodo(); sincronizar(); } });
   window.addEventListener('online', () => sincronizar());
-  setInterval(() => { if (document.visibilityState === 'visible') { renderHero(); } }, 30000);
+  setInterval(() => { if (document.visibilityState === 'visible') tickBebe(); }, 30000);
   setInterval(() => { if (document.visibilityState === 'visible') sincronizar(); }, 120000);
 
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

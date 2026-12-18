@@ -1,10 +1,10 @@
 /* Service worker: la app abre sin conexión. Los datos NO pasan por acá (van directo a Apps Script).
  * Estrategia: sirve lo guardado al instante y lo actualiza de fondo; la versión nueva se ve en la
  * siguiente apertura. Subí VERSION solo si borrás o renombrás archivos. */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = 'tomas-' + VERSION;
 const ARCHIVOS = [
-  './', 'index.html', 'styles.css', 'app.js', 'logica.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'app.js', 'bebe.js', 'logica.js', 'salud.js', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
