@@ -5,7 +5,8 @@ App para registrar las tomas del bebé desde el celular. Se instala como app (PW
 ```
 docs/       La app (PWA). Es lo que se publica en GitHub Pages.
 servidor/   La API en Google Apps Script (atada a tu planilla).
-tests/      npm test
+tests/      npm test (lógica, API y estructura)
+tests-ui/   npm run test:ui (la app en un navegador real)
 tools/      sync-logica (copia la lógica al servidor) · hacer-iconos · hacer-sprite
 ```
 
@@ -51,6 +52,8 @@ Siempre **primero el servidor, después la app**: el servidor nuevo entiende a l
 2. **Implementar → Administrar implementaciones → ✏️ → Versión: Nueva versión → Implementar.** La URL `/exec` no cambia.
 3. Recién ahí publicá `docs/` (merge a `main`).
 
+Si la app ya estaba instalada antes del cambio de identificador (`id` del manifest), desinstalala y volvé a instalarla en cada celular. Antes, abrila y esperá a que diga **Al día**, para no perder cambios sin enviar.
+
 ## Funciones extra (pañales, salud, recordatorios)
 
 La planilla ahora tiene dos hojas nuevas que la app crea sola: **Registros** (pañales, sueño, peso, talla, medicación, vacunas, notas, etc.) y **Config** (intervalo, datos del bebé y medicación habitual, compartidos por todos los celulares). La hoja **Tomas** suma tres columnas (lado y minutos por lado); las tomas viejas siguen funcionando.
@@ -65,13 +68,18 @@ La planilla ahora tiene dos hojas nuevas que la app crea sola: **Registros** (pa
 2. En Google Calendar (web): configuración del calendario "Control de Tomas" → *Compartir con personas específicas* → agregá a quien quiera recibir los avisos.
 3. Esa persona acepta la invitación y, en su app de Google Calendar, activa las notificaciones de ese calendario.
 
+Los avisos puestos en cada evento pueden no compartirse con las otras personas del calendario: quien no lo creó tiene que agregar en la configuración de ese calendario una notificación de eventos (10 minutos antes) y probar que le llegue.
+
 Cada vez que se guarda una toma, el evento "Próxima toma" se mueve a la hora que corresponde y 30 minutos después queda "¿Se registró la toma?". Los turnos del pediatra también se agendan ahí, con aviso un día y una hora antes. Si no ejecutás `configurarCalendario`, nada de esto se activa.
 
 ## Desarrollo
 ```bash
 npm test                       # lógica + API contra una planilla simulada + estructura de la PWA
+npm install && npm run test:ui # interfaz en Chromium (la primera vez: npx playwright install chromium)
 python3 -m http.server -d docs # probar la app en http://localhost:8000
 ```
+
+Si tocás el script de tema que está dentro de `index.html`, actualizá su hash en la CSP (`npm test` te dice cuál es).
 
 ## Créditos
 Íconos de la interfaz: [Tabler Icons](https://tabler.io/icons) (licencia MIT, en `docs/icons/TABLER-LICENSE.txt`). Se regeneran con `tools/hacer-sprite.mjs`.

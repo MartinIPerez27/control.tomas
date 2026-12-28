@@ -6,7 +6,7 @@
   --card: #ffffff;
   --surface: #F1EEFA;
   --text: #1C1B29;
-  --muted: #6E6B7B;
+  --muted: #64616F;
   --border: #E8E6EF;
   --border-strong: #D6D2E3;
   --warn: #B45309;
@@ -14,7 +14,7 @@
   --error-soft: rgba(185, 28, 28, .10);
   --success: #15803D;
   --success-soft: rgba(21, 128, 61, .10);
-  --teta: #15803D;
+  --teta: #166534;
   --teta-soft: rgba(21, 128, 61, .12);
   --mama: #6D28D9;
   --mama-soft: rgba(109, 40, 217, .12);
@@ -31,7 +31,7 @@
 :root[data-theme="dark"] {
   --accent: #A78BFA;
   --on-accent: #1B1926;          /* texto oscuro sobre violeta claro: 6.4:1 (blanco daba 2.7:1) */
-  --accent-soft: rgba(167, 139, 250, .16);
+  --accent-soft: rgba(167, 139, 250, .11);
   --bg: #121118;
   --card: #1B1926;
   --surface: #251F3D;
@@ -47,7 +47,7 @@
   --teta: #4ADE80;
   --teta-soft: rgba(74, 222, 128, .14);
   --mama: #A78BFA;
-  --mama-soft: rgba(167, 139, 250, .16);
+  --mama-soft: rgba(167, 139, 250, .11);
   --mojado: #38BDF8;
   --sucio: #FBBF24;
   --hero-bg: #0B0A12;
@@ -401,10 +401,16 @@ textarea.field-input { resize: vertical; font-family: inherit; }
 :root[data-modo="madrugada"] .lado-btn[aria-pressed="true"] { color: #0B0A07; }
 
 .pills-tipo { margin-bottom: 14px; }
+.dia-resumen { grid-column: 1; font-size: .8rem; font-weight: 600; color: var(--muted); }
+.rechazados { margin: 6px 0; padding-left: 18px; font-size: .88rem; overflow-wrap: anywhere; }
+.rechazados span { color: var(--muted); }
+.solo-lector { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pills-tipo .pill { flex: 1; justify-content: center; min-height: 52px; font-size: 1rem; }
 .pill-teta[aria-checked="true"] { background: var(--teta); border-color: var(--teta); color: #fff; }
 .pill-mama[aria-checked="true"] { background: var(--mama); border-color: var(--mama); color: #fff; }
 :root[data-theme="dark"] .pill-teta[aria-checked="true"], :root[data-theme="dark"] .pill-mama[aria-checked="true"] { color: #0B0A12; }
+:root[data-modo="madrugada"] .pill-teta[aria-checked="true"], :root[data-modo="madrugada"] .pill-mama[aria-checked="true"] { color: #0B0A07; }
+:root[data-modo="madrugada"] .check .ic { color: #0B0A07; stroke: #0B0A07; }
 
 /* Crecimiento: gráfico con ejes, valores de referencia y tabla */
 .crec-grid { stroke: var(--border-strong); stroke-width: .6; }
