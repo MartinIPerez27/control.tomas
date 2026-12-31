@@ -1,6 +1,7 @@
 // Cosas que rompen la app en silencio: archivos que faltan, copias desincronizadas, PWA mal armada.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 
 const raiz = new URL('../', import.meta.url);
@@ -36,4 +37,16 @@ test('index.html enlaza archivos que existen y no deja zoom bloqueado', () => {
   }
   assert.doesNotMatch(html, /user-scalable\s*=\s*no|maximum-scale/);
   assert.match(html, /viewport-fit=cover/);
+});
+
+test('la CSP autoriza exactamente el script de tema que está en el HTML', () => {
+  const html = leer('docs/index.html');
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const hash = createHash('sha256').update(script).digest('base64');
+  assert.match(html, /http-equiv="Content-Security-Policy"/);
+  assert.ok(html.includes(`'sha256-${hash}'`), 'actualizá el hash de la CSP a sha256-' + hash);
+});
+
+test('el service worker solo borra sus propias cachés', () => {
+  assert.match(leer('docs/sw.js'), /startsWith\('tomas-'\)/);
 });

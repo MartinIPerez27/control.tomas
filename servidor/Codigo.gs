@@ -328,10 +328,17 @@ function leerRegistros(sheet) {
     const r = v[i];
     const dia = leerDia(r[2]);
     if (!dia || !TIPOS_REG.hasOwnProperty(r[1])) continue;
+    // Filas escritas o corregidas a mano: "Pis" vale como "pis"; una opción desconocida se saltea.
+    const opciones = TIPOS_REG[r[1]].texto;
+    let texto = r[6];
+    if (Array.isArray(opciones)) {
+      texto = String(texto).trim().toLowerCase();
+      if (opciones.indexOf(texto) < 0) continue;
+    }
     out.push({
       row: i + 2, id: String(r[0]).trim(), tipo: r[1], dia: dia,
       hora: leerHora(r[3]), horaFin: leerHora(r[4]),
-      valor: Number(num[i][5]) || 0, texto: r[6], texto2: r[7], extra: r[8]
+      valor: Number(num[i][5]) || 0, texto: texto, texto2: r[7], extra: r[8]
     });
   }
   return out;

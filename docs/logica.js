@@ -101,6 +101,51 @@ function validarToma(p, hoyDias) {
   return { ok: true, toma: { id: p.id, dia: p.dia, horaInicio: horaInicio, horaFin: p.horaFin, ml: ml, lado: lado, minI: minI, minD: minD }, intervaloH: intervaloH };
 }
 
+// Margen de 5 min por diferencias de reloj entre celulares.
+function esFuturo(dia, hora, ahora) {
+  return aMinutos(dia, hora) > aMinutos(ahora.dia, ahora.hora) + 5;
+}
+
+// ---- Respuesta del servidor: no se confía en ella (ni en el caché del celular) ----
+// Todo número sale como número, fechas y horas con formato válido, y lo que no se entiende se descarta.
+function limpiarTomas(lista) {
+  return (Array.isArray(lista) ? lista : []).filter(function (t) {
+    return t && esDia(t.dia) && typeof t.horaFin === 'string' && RE_HORA.test(t.horaFin);
+  }).map(function (t) {
+    const out = {
+      id: String(t.id), dia: t.dia, horaFin: t.horaFin,
+      horaInicio: typeof t.horaInicio === 'string' && RE_HORA.test(t.horaInicio) ? t.horaInicio : '',
+      ml: Number(t.ml) || 0, lado: LADOS.indexOf(t.lado) >= 0 ? t.lado : '',
+      minI: Number(t.minI) || 0, minD: Number(t.minD) || 0
+    };
+    if (t.pendiente) out.pendiente = true;
+    return out;
+  });
+}
+function limpiarRegistros(lista) {
+  const out = [];
+  (Array.isArray(lista) ? lista : []).forEach(function (r) {
+    if (!r) return;
+    const v = validarRegistro(Object.assign({}, r, { id: 'revision-0' }), null);
+    if (!v.ok) return;
+    v.reg.id = String(r.id);
+    out.push(v.reg);
+  });
+  return out;
+}
+function limpiarConfig(c) {
+  if (!c || typeof c !== 'object') return null;
+  const out = Object.assign({}, CONFIG_DEFECTO);
+  Object.keys(CONFIG_DEFECTO).forEach(function (k) {
+    if (!(k in c)) return;
+    const o = {};
+    o[k] = c[k];
+    const v = validarConfig(o);
+    if (v.ok) out[k] = v.config[k];
+  });
+  return out;
+}
+
 // ---- Reglas de negocio ----
 function claveOrden(t) { return t.dia + ' ' + t.horaFin; }
 // Orden cronológico por fin de toma (estable: a igual hora, el orden de entrada).
@@ -441,18 +486,28 @@ function medicadoHoy(regs, nombre, hoy) {
 }
 
 // Resumen de una semana (lunes a domingo) para llevar al pediatra.
-function resumenSemana(tomas, regs, inicio) {
+// `hoy` (opcional): el día en curso está incompleto y no entra en los promedios si hay otros días.
+function resumenSemana(tomas, regs, inicio, hoy) {
   const fin = diasADia(diaADias(inicio) + 6);
   const enSemana = function (x) { return x.dia >= inicio && x.dia <= fin; };
   const t = tomas.filter(enSemana);
   const rs = regs.filter(enSemana);
-  const resumen = resumenPorDia(tomas).filter(enSemana);
+  let resumen = resumenPorDia(tomas).filter(enSemana);
+  const completos = resumen.filter(function (r) { return r.dia !== hoy; });
+  const parcial = resumen.length > 0 && completos.length === 0;   // solo hay datos de hoy
+  const sinHoy = completos.length > 0;
+  if (sinHoy) resumen = completos;
+  const tomasProm = resumen.reduce(function (a, r) { return a + r.totalTomas; }, 0);
   const diasT = resumen.length;
   const suma = function (f) { return resumen.reduce(function (a, r) { return a + f(r); }, 0); };
   const dur = [], sal = [];
   resumen.forEach(function (r) { if (r.duracionMediaMin !== null) dur.push(r.duracionMediaMin); if (r.intervaloMedioMin !== null) sal.push(r.intervaloMedioMin); });
   const pan = panalesPorDia(rs), sue = suenoPorDia(rs);
-  const dPan = Object.keys(pan), dSue = Object.keys(sue);
+  const promediables = function (m) {
+    const k = Object.keys(m), sin = k.filter(function (d) { return d !== hoy; });
+    return sin.length ? sin : k;
+  };
+  const dPan = promediables(pan), dSue = promediables(sue);
   const temps = rs.filter(function (r) { return r.tipo === 'temperatura'; }).map(function (r) { return r.valor; });
   const cuenta = function (tipo, txt) { return rs.filter(function (r) { return r.tipo === tipo && (!txt || r.texto === txt); }).length; };
   const ultimo = function (tipo) {
@@ -461,10 +516,11 @@ function resumenSemana(tomas, regs, inicio) {
   };
   return {
     inicio: inicio, fin: fin,
+    parcial: parcial,
     diasConTomas: diasT,
     tomasTotal: t.length,
-    tomasPorDia: diasT ? Math.round(t.length / diasT * 10) / 10 : null,
-    pctSoloTeta: t.length ? Math.round(suma(function (r) { return r.soloTeta; }) / t.length * 100) : null,
+    tomasPorDia: diasT ? Math.round(tomasProm / diasT * 10) / 10 : null,
+    pctSoloTeta: tomasProm ? Math.round(suma(function (r) { return r.soloTeta; }) / tomasProm * 100) : null,
     mlPorDia: diasT ? Math.round(suma(function (r) { return r.totalMl; }) / diasT) : null,
     intervaloMedioMin: promedio(sal),
     duracionMediaMin: promedio(dur),
@@ -483,7 +539,7 @@ function resumenSemana(tomas, regs, inicio) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     RE_DIA, RE_HORA, RE_ID, ML_MAX, INTERVALO_DEFAULT_H, VENTANA_DIAS, DURACION_MAX_MIN, LADOS, TIPOS_REG, TIPOS_SOLO_SERVIDOR, CONFIG_DEFECTO,
-    ladoSugerido, intervaloSugerido, intervaloEfectivo, franjaDe, porFranja, avisoRacha, intervaloPorSemana,
+    esFuturo, limpiarTomas, limpiarRegistros, limpiarConfig, ladoSugerido, intervaloSugerido, intervaloEfectivo, franjaDe, porFranja, avisoRacha, intervaloPorSemana,
     validarRegistro, validarConfig, panalesPorDia, suenoPorDia, edadDe, edadCurvaMeses, medicadoHoy, resumenSemana,
     diaADias, diasADia, diaSemana, inicioSemana, esDia, aMinutos, sumarMinutos, minutosHasta,
     leerDia, leerHora, validarToma, ordenar, ultimaToma, proximaToma,

@@ -4,6 +4,11 @@
   "description": "Control de tomas del bebé: PWA (docs/) + API en Google Apps Script (servidor/)",
   "scripts": {
     "sync": "node tools/sync-logica.mjs",
-    "test": "node --test \"tests/*.test.mjs\""
+    "test": "node --test \"tests/*.test.mjs\"",
+    "test:ui": "node --test tests-ui/app.ui.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "^4.10.0",
+    "playwright": "1.63.0"
   }
 }

@@ -13,6 +13,8 @@ let fotoAbierta = null;
 let medidaSel = 'peso';
 let semanaPed = 0;
 const fotosCache = new Map();
+const abiertosBebe = new Set();                // días abiertos en el historial de Bebé
+let diasBebe = DIAS_POR_PAGINA;
 
 // ---------- Formato ----------
 const fmtKg = (g) => (g / 1000).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + ' kg';
@@ -23,7 +25,7 @@ const fmtHM = (min) => Math.floor(min / 60) + ':' + String(Math.round(min % 60))
 function descRegistro(r) {
   const f = fechaCorta(r.dia) + (r.hora ? ' · ' + r.hora : '');
   switch (r.tipo) {
-    case 'panal': return { ic: r.texto === 'pis' ? 'gota' : r.texto === 'caca' ? 'caca' : 'panal', top: f, titulo: 'Pañal: ' + NOMBRE_PANAL[r.texto].toLowerCase() };
+    case 'panal': return { ic: r.texto === 'pis' ? 'gota' : r.texto === 'caca' ? 'caca' : 'panal', top: f, titulo: 'Pañal: ' + (NOMBRE_PANAL[r.texto] || 'sin dato').toLowerCase() };
     case 'sueno': return { ic: 'sueno', top: fechaCorta(r.dia), titulo: r.hora + ' → ' + r.horaFin, der: duracion(duracionMin({ horaInicio: r.hora, horaFin: r.horaFin })) };
     case 'peso': return { ic: 'peso', top: fechaCorta(r.dia), titulo: fmtKg(r.valor), der: r.pcTxt };
     case 'talla': return { ic: 'talla', top: fechaCorta(r.dia), titulo: fmtCm(r.valor), der: r.pcTxt };
@@ -55,19 +57,16 @@ const listaDe = (tipo) => registrosVista().filter((r) => r.tipo === tipo);
 function crearRegistro(obj) {
   const v = validarRegistro(Object.assign({ id: nuevoId() }, obj), diaADias(ahora().dia));
   if (!v.ok) { aviso(v.error); return null; }
-  cola.push(Object.assign({ op: 'regCrear' }, v.reg));
-  guardarCola();
+  encolar(Object.assign({ op: 'regCrear' }, v.reg));
   renderTodo();
   sincronizar();
   return v.reg.id;
 }
 function borrarRegistro(id, conDeshacer) {
-  const hacer = () => { cola.push({ op: 'regBorrar', id }); guardarCola(); ocultas.delete(id); renderTodo(); sincronizar(); };
-  if (!conDeshacer) { hacer(); return; }
-  ocultas.add(id);
+  if (conDeshacer) { borrarConDeshacer({ op: 'regBorrar', id }, 'Registro eliminado'); return; }
+  encolar({ op: 'regBorrar', id });
   renderTodo();
-  const timer = setTimeout(hacer, 5200);
-  aviso('Registro eliminado', { texto: 'Deshacer', hacer: () => { clearTimeout(timer); ocultas.delete(id); renderTodo(); } });
+  sincronizar();
 }
 
 const CAMPOS = {
@@ -145,15 +144,25 @@ function guardarReg(e) {
   if (c.nota) obj.texto = $('rgNota').value;
   if (c.texto2) obj.texto2 = $('rgTexto2').value;
   if (regEdit.tipo === 'foto' && regEdit.actual) obj.texto = regEdit.actual.texto;   // el archivo no cambia
+  if (regEdit.tipo === 'pregunta' && regEdit.actual) obj.valor = regEdit.actual.valor; // sigue respondida
   const mismoDia = regEdit.actual && regEdit.actual.dia === obj.dia;
   const v = validarRegistro(obj, mismoDia ? null : diaADias(ahora().dia));
   if (!v.ok) { $('regError').textContent = v.error; $('regError').hidden = false; return; }
-  cola.push(Object.assign({ op: regEdit.id ? 'regEditar' : 'regCrear' }, v.reg));
-  guardarCola();
+  encolar(Object.assign({ op: regEdit.id ? 'regEditar' : 'regCrear' }, v.reg));
   $('dlgReg').close();
   renderTodo();
-  aviso(v.reg.tipo === 'temperatura' && v.reg.valor >= 380 ? 'Fiebre alta (38 °C o más): consultá al pediatra' : 'Guardado');
+  if (v.reg.tipo === 'temperatura' && v.reg.valor >= 380) alertaFiebre(v.reg);
+  else aviso('Guardado');
   sincronizar();
+}
+
+// No se cierra solo. Sin fecha de nacimiento se muestra la advertencia de menores de 3 meses.
+function alertaFiebre(reg) {
+  const edad = edadDe(configVista().nacimiento, reg.dia);
+  $('alertaTexto').textContent = !edad || edad.meses < 3
+    ? REFERENCIAS.fiebre
+    : 'Registraste ' + fmtGrados(reg.valor) + '. Consultá al pediatra.';
+  $('dlgAlerta').showModal();
 }
 
 // ---------- Bebé: pañales, sueño, medicación ----------
@@ -190,9 +199,45 @@ function renderBebe() {
   const lista = hoy.filter((r) => TIPOS_DEL_DIA.indexOf(r.tipo) >= 0).sort(porFechaDesc);
   $('ayudaHoyBebe').hidden = !lista.length;
   $('listaBebeHoy').innerHTML = lista.length ? lista.map(filaReg).join('') : '<p class="vacio">Sin registros hoy.</p>';
+  renderHistorialBebe(regs, n.dia);
+}
+
+// Pañales, sueño, medicación, temperatura, episodios y notas de días anteriores, un renglón por día.
+function diasConRegistros(regs, hoy) {
+  const porDia = {};
+  regs.forEach((r) => { if (r.dia < hoy && TIPOS_DEL_DIA.indexOf(r.tipo) >= 0) (porDia[r.dia] = porDia[r.dia] || []).push(r); });
+  return porDia;
+}
+function resumenDeRegistros(lista, dia) {
+  const cuenta = (tipo) => lista.filter((r) => r.tipo === tipo).length;
+  const panales = cuenta('panal'), meds = cuenta('medicacion'), ep = cuenta('episodio'), notas = cuenta('nota');
+  const temps = lista.filter((r) => r.tipo === 'temperatura').map((r) => r.valor);
+  const min = suenoPorDia(lista)[dia] || 0;
+  return [
+    temps.length && 'Máx. ' + fmtGrados(Math.max(...temps)),
+    panales && panales + (panales === 1 ? ' pañal' : ' pañales'),
+    min && duracion(min) + ' de sueño',
+    meds && meds + ' de medicación',
+    ep && ep + (ep === 1 ? ' episodio' : ' episodios'),
+    notas && notas + (notas === 1 ? ' nota' : ' notas'),
+  ].filter(Boolean).join(' · ');
+}
+function renderHistorialBebe(regs, hoy) {
+  const porDia = diasConRegistros(regs, hoy);
+  const dias = Object.keys(porDia).sort().reverse();
+  $('histBebe').innerHTML = dias.length ? dias.slice(0, diasBebe).map((d) => {
+    const abierto = abiertosBebe.has(d);
+    return '<div class="dia"><button type="button" class="dia-cab" data-dia-bebe="' + d + '" aria-expanded="' + abierto + '">'
+      + '<span class="dia-fecha">' + esc(etiquetaDia(d, hoy)) + '</span>' + icono('abajo')
+      + '<span class="dia-resumen">' + esc(resumenDeRegistros(porDia[d], d)) + '</span></button>'
+      + (abierto ? '<div class="dia-det"><div class="feed">' + porDia[d].sort(porFechaDesc).map(filaReg).join('') + '</div></div>' : '')
+      + '</div>';
+  }).join('') : '<p class="vacio">Todavía no hay registros de días anteriores.</p>';
+  $('btnMasBebe').hidden = !(dias.length > diasBebe || datos.hayMas);
 }
 
 function alternarSueno() {
+  if (repetido('sueno')) return;
   const n = ahora();
   if (!sueno) {
     sueno = { dia: n.dia, hora: n.hora };
@@ -346,6 +391,7 @@ function renderVacunas() {
   const item = (v, i) => {
     const ap = aplicadas[claveVacuna(v)];
     const estado = ap ? '<span class="badge teta">' + icono('listo') + 'Aplicada ' + fechaCorta(ap.dia) + '</span>'
+      : edad && v.maxDias && edad.dias > v.maxDias ? '<span class="badge pend">Fuera de plazo: consultá</span>'
       : edad && v.m <= edad.meses ? '<span class="badge neutro">Toca ahora</span>' : '<span class="badge gris">' + etiquetaEdad(v.m) + '</span>';
     return '<button type="button" class="fila fila-vac" data-vac="' + i + '"><span class="fila-txt"><span class="fila-hora fila-corta">' + esc(v.vacuna) + '</span>'
       + '<span class="fila-top"><span>' + esc(v.dosis) + '</span></span>' + (v.nota ? '<span class="vac-nota">' + esc(v.nota) + '</span>' : '') + '</span>'
@@ -415,6 +461,7 @@ async function abrirFoto(id) {
       const resp = await llamar({ accion: 'fotoVer', id });
       if (!resp.ok) throw new Error(resp.detalle);
       datosFoto = resp.datos;
+      if (!/^[A-Za-z0-9+\/=]+$/.test(datosFoto)) throw new Error('foto inválida');
       fotosCache.set(id, datosFoto);
     }
     if (fotoAbierta === id) $('fotoGrande').innerHTML = '<img alt="' + esc(r.texto2 || 'Foto del carnet') + '" src="data:image/jpeg;base64,' + datosFoto + '">';
@@ -509,7 +556,7 @@ function textoSemana(r, cfg) {
   if (edad) L.push('Edad: ' + edad.meses + (edad.meses === 1 ? ' mes' : ' meses') + ' (' + edad.dias + ' días)' + (cfg.semanas ? ' · nació de ' + cfg.semanas + ' semanas' : ''));
   L.push('');
   if (r.tomasTotal) {
-    L.push('TOMAS');
+    L.push('TOMAS' + (r.parcial ? ' (día en curso, incompleto)' : ''));
     L.push('• ' + num1(r.tomasPorDia) + ' por día · ' + r.pctSoloTeta + '% solo teta · complemento ' + r.mlPorDia + ' ml por día');
     if (r.intervaloMedioMin !== null) L.push('• Entre tomas: ' + duracion(r.intervaloMedioMin) + ' en promedio' + (cfg.intervaloModo === 'fijo' ? ' (esquema indicado: cada ' + num1(cfg.intervaloH) + ' h)' : ''));
     if (r.duracionMediaMin) L.push('• Duración media: ' + duracion(r.duracionMediaMin));
@@ -531,15 +578,14 @@ function renderPediatra() {
   const n = ahora();
   const ini = diasADia(diaADias(inicioSemana(n.dia)) - 7 * semanaPed);
   document.querySelectorAll('#pedSemana button').forEach((b) => b.setAttribute('aria-checked', String(Number(b.dataset.sem) === semanaPed)));
-  $('pedTexto').textContent = textoSemana(resumenSemana(tomasVista(), registrosVista(), ini), configVista());
+  $('pedTexto').textContent = textoSemana(resumenSemana(tomasVista(), registrosVista(), ini, n.dia), configVista());
 }
 
 // ---------- Ajustes del bebé ----------
 function cambiarConfig(cambios) {
   const v = validarConfig(cambios);
   if (!v.ok) { aviso(v.error); renderAjustesBebe(); return; }
-  cola.push({ op: 'config', cambios: v.config });
-  guardarCola();
+  encolar({ op: 'config', cambios: v.config });
   renderTodo();
   sincronizar();
 }
@@ -565,7 +611,7 @@ function renderAjustesBebe() {
   $('cfSexo').value = cfg.sexo;
   $('cfMeds').innerHTML = cfg.meds.length ? cfg.meds.map((m, i) => '<button type="button" class="pill" data-med-quitar="' + i + '" aria-label="Quitar ' + esc(m) + '">' + esc(m) + icono('cerrar') + '</button>').join('') : '<p class="ayuda">Ninguna todavía.</p>';
   $('ayudaCalendario').innerHTML = datos.calendario
-    ? 'Activos. Cada vez que se guarda una toma se mueve el evento <strong>"Próxima toma"</strong> en el calendario "Control de Tomas" de Google Calendar, y 30 minutos después queda un aviso <strong>"¿Se registró la toma?"</strong>. Para recibirlos en el celular, activá las notificaciones de ese calendario en la app de Google Calendar.'
+    ? 'Activos. Cada vez que se guarda una toma se mueve el evento <strong>"Próxima toma"</strong> en el calendario "Control de Tomas" de Google Calendar, y 30 minutos después queda un aviso <strong>"¿Se registró la toma?"</strong>. Para recibirlos en el celular, activá las notificaciones de ese calendario en la app de Google Calendar. En el celular que no creó el calendario, revisá que ese calendario tenga puesta una notificación de 10 minutos antes: Google puede no compartir las de cada evento.'
     : 'Sin activar. Para recibir avisos de la próxima toma y de los turnos en Google Calendar, en Apps Script ejecutá una vez la función <strong>configurarCalendario</strong> y compartí el calendario "Control de Tomas" con quien quiera recibirlos (pasos en el README).';
 }
 function aplicarModoMadrugada() {
@@ -584,10 +630,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const t = e.target;
     let b;
     if ((b = t.closest('[data-panal]'))) {
+      if (repetido('panal:' + b.dataset.panal)) return;
       const n = ahora();
       const id = crearRegistro({ tipo: 'panal', dia: n.dia, hora: n.hora, texto: b.dataset.panal });
       if (id) aviso('Pañal registrado', { texto: 'Deshacer', hacer: () => borrarRegistro(id) });
     } else if ((b = t.closest('[data-med]'))) {
+      if (repetido('med:' + b.dataset.med)) return;
       const n = ahora();
       const id = crearRegistro({ tipo: 'medicacion', dia: n.dia, hora: n.hora, texto: b.dataset.med });
       if (id) aviso(b.dataset.med + ': registrado', { texto: 'Deshacer', hacer: () => borrarRegistro(id) });
@@ -606,7 +654,7 @@ document.addEventListener('DOMContentLoaded', () => {
       abrirFoto(b.dataset.foto);
     } else if ((b = t.closest('[data-pregunta]'))) {
       const r = registrosVista().find((x) => x.id === b.dataset.pregunta);
-      if (r) { cola.push(Object.assign({ op: 'regEditar' }, r, { valor: r.valor ? 0 : 1 })); guardarCola(); renderTodo(); sincronizar(); }
+      if (r) { encolar(Object.assign({ op: 'regEditar' }, r, { valor: r.valor ? 0 : 1 })); renderTodo(); sincronizar(); }
     } else if ((b = t.closest('[data-med-quitar]'))) {
       const meds = configVista().meds.slice();
       meds.splice(Number(b.dataset.medQuitar), 1);
@@ -614,11 +662,33 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  // Historial de Bebé
+  $('histBebe').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-dia-bebe]');
+    if (!b) return;
+    const d = b.dataset.diaBebe;
+    abiertosBebe.has(d) ? abiertosBebe.delete(d) : abiertosBebe.add(d);
+    renderBebe();
+    const nuevo = document.querySelector('[data-dia-bebe="' + d + '"]');
+    if (nuevo) nuevo.focus();
+  });
+  $('btnMasBebe').addEventListener('click', () => {
+    diasBebe += DIAS_POR_PAGINA;
+    const cargados = Object.keys(diasConRegistros(registrosVista(), ahora().dia)).length;
+    if (diasBebe > cargados && datos.hayMas && ajustes.dias < DIAS_VENTANA_MAX) {
+      ajustes.dias = Math.min(DIAS_VENTANA_MAX, ajustes.dias + 60);
+      guardarLS(LS.ajustes, ajustes);
+      sincronizar(true);
+    }
+    renderBebe();
+  });
+
   // Registro genérico
   $('formReg').addEventListener('submit', guardarReg);
   $('btnRegX').addEventListener('click', () => $('dlgReg').close());
   $('btnRegBorrar').addEventListener('click', () => { const id = regEdit.id; $('dlgReg').close(); borrarRegistro(id, true); });
-  $('dlgReg').addEventListener('click', (e) => { const r = $('dlgReg').getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) $('dlgReg').close(); });
+  cerrarAlTocarAfuera($('dlgReg'));
+  $('btnAlertaOk').addEventListener('click', () => $('dlgAlerta').close());
   $('btnSueno').addEventListener('click', alternarSueno);
   $('btnCancelarSueno').addEventListener('click', () => { sueno = null; localStorage.removeItem(LS.sueno); renderBebe(); aviso('Sueño en curso cancelado'); });
 
@@ -633,13 +703,13 @@ document.addEventListener('DOMContentLoaded', () => {
   $('inFoto').addEventListener('change', (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) subirFoto(f); });
   $('btnFotoX').addEventListener('click', () => { fotoAbierta = null; $('dlgFoto').close(); });
   $('btnFotoBorrar').addEventListener('click', () => { const id = fotoAbierta; fotoAbierta = null; $('dlgFoto').close(); fotosCache.delete(id); borrarRegistro(id, true); });
-  $('dlgFoto').addEventListener('click', (e) => { const r = $('dlgFoto').getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) { fotoAbierta = null; $('dlgFoto').close(); } });
+  cerrarAlTocarAfuera($('dlgFoto'), () => { fotoAbierta = null; });
   $('fotoTitulo').addEventListener('click', () => { if (fotoAbierta) { const id = fotoAbierta; fotoAbierta = null; $('dlgFoto').close(); abrirReg('foto', id); } });
 
   // Pediatra
   $('btnResumenPed').addEventListener('click', () => { semanaPed = 0; renderPediatra(); $('dlgPed').showModal(); });
   $('btnPedX').addEventListener('click', () => $('dlgPed').close());
-  $('dlgPed').addEventListener('click', (e) => { const r = $('dlgPed').getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) $('dlgPed').close(); });
+  cerrarAlTocarAfuera($('dlgPed'));
   document.querySelectorAll('#pedSemana button').forEach((b) => b.addEventListener('click', () => { semanaPed = Number(b.dataset.sem); renderPediatra(); }));
   $('btnPedCopiar').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('pedTexto').textContent); aviso('Resumen copiado'); } catch (_) { aviso('No se pudo copiar'); }

@@ -280,3 +280,33 @@ test('una toma es de teta o de mamadera: con ml no puede tener lado ni minutos d
   assert.equal(L.validarToma({ ...base, ml: 60 }).ok, true);
   assert.equal(L.validarToma({ ...base, ml: 0, lado: 'I', minI: 9 }).ok, true);
 });
+
+test('esFuturo: 23:50 de hoy cargado a las 00:10 es futuro; la de ayer no', () => {
+  const ahora = { dia: '2026-12-18', hora: '00:10' };
+  assert.equal(L.esFuturo('2026-12-18', '23:50', ahora), true);
+  assert.equal(L.esFuturo('2026-12-17', '23:50', ahora), false);
+  assert.equal(L.esFuturo('2026-12-18', '00:14', ahora), false); // margen de reloj
+});
+
+test('lo que llega del servidor se limpia: sin HTML en números ni filas ilegibles', () => {
+  const [t, ...resto] = L.limpiarTomas([
+    { id: 'a', dia: '2026-12-17', horaFin: '08:00', ml: '<img src=x>', minI: '<b>', lado: '<i>' },
+    { id: 'b', dia: '<script>', horaFin: '08:00' },
+  ]);
+  assert.equal(resto.length, 0);
+  assert.deepEqual([t.ml, t.minI, t.lado], [0, 0, '']);
+  const regs = L.limpiarRegistros([
+    { id: '7', tipo: 'panal', dia: '2026-12-17', hora: '10:00', texto: 'pis' },
+    { id: '8', tipo: 'inventado', dia: '2026-12-17' },
+  ]);
+  assert.deepEqual(regs.map((r) => r.id), ['7']);
+  assert.equal(L.limpiarConfig({ intervaloH: '<x>', sexo: 'F' }).intervaloH, 3);
+});
+
+test('resumen semanal: el día en curso no baja los promedios', () => {
+  const toma = (dia, i) => ({ id: dia + i, dia, horaInicio: '', horaFin: `0${i}:00`, ml: 0 });
+  const tomas = [1, 2, 3, 4].map((i) => toma('2026-12-14', i)).concat([toma('2026-12-15', 1)]);
+  assert.equal(L.resumenSemana(tomas, [], '2026-12-14', '2026-12-15').tomasPorDia, 4);
+  const soloHoy = L.resumenSemana([toma('2026-12-15', 1)], [], '2026-12-14', '2026-12-15');
+  assert.deepEqual([soloHoy.tomasPorDia, soloHoy.parcial], [1, true]);
+});

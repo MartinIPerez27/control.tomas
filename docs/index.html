@@ -2,6 +2,8 @@
 <html lang="es-AR">
 <head>
   <meta charset="utf-8">
+  <!-- El hash es el del script de tema de abajo: si se toca, `npm test` avisa. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-vDGcung0GqIVXw6kVzw4i73zbbbEuQUZhDZW1Ry4PZk='; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Control de Tomas</title>
   <meta name="description" content="Registro de tomas del bebé: próxima toma, ml y resumen diario.">
@@ -96,16 +98,19 @@
       </div>
       <p class="error" id="setupError" role="alert" hidden></p>
       <button class="btn-primary" id="btnConectar" type="submit">Conectar</button>
+      <button class="btn-sec" id="btnCancelarSetup" type="button" hidden>Cancelar</button>
     </form>
   </main>
 
   <div id="app" class="app" hidden>
     <header class="topbar">
       <div class="brand"><svg class="ic"><use href="#i-marca"/></svg><h1>Control de Tomas</h1></div>
-      <button type="button" class="chip" id="chipEstado" aria-label="Estado de sincronización. Tocar para sincronizar ahora">
-        <span class="dot" id="chipDot"></span><span id="chipTexto">Al día</span>
+      <button type="button" class="chip" id="chipEstado" title="Sincronizar ahora">
+        <span class="solo-lector">Sincronizar ahora. Estado: </span><span class="dot" id="chipDot"></span><span id="chipTexto">Al día</span>
       </button>
     </header>
+
+    <div class="aviso-card" id="avisoAlmacen" role="alert" hidden><svg class="ic" aria-hidden="true"><use href="#i-alerta"/></svg><span>El celular no puede guardar (¿almacenamiento lleno o bloqueado?). No cierres la app hasta que el estado diga "Al día".</span></div>
 
     <section class="hero" id="hero" aria-labelledby="heroLabel">
       <div>
@@ -231,6 +236,12 @@
         <h2 class="card-title"><svg class="ic"><use href="#i-calendario"/></svg>Hoy</h2>
         <p class="ayuda" id="ayudaHoyBebe" hidden>Tocá un registro para corregirlo o borrarlo.</p>
         <div class="feed" id="listaBebeHoy"></div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title"><svg class="ic"><use href="#i-historial"/></svg>Días anteriores</h2>
+        <div id="histBebe"></div>
+        <button type="button" class="btn-sec" id="btnMasBebe" hidden>Ver más días</button>
       </div>
     </section>
 
@@ -428,6 +439,15 @@
       <div class="card">
         <h2 class="card-title">Sincronización</h2>
         <p class="ayuda" id="ajEstado"></p>
+        <div id="colaTrabada" hidden>
+          <p class="error" id="colaTrabadaTexto"></p>
+          <button type="button" class="btn-peligro" id="btnDescartarCola">Descartar ese cambio</button>
+        </div>
+        <div id="rechazados" hidden>
+          <div class="field-label">No se guardaron en la planilla</div>
+          <ul class="rechazados" id="listaRechazados"></ul>
+          <button type="button" class="btn-sec" id="btnLimpiarRechazados">Borrar esta lista</button>
+        </div>
         <button type="button" class="btn-sec" id="btnSync"><svg class="ic"><use href="#i-sync"/></svg>Sincronizar ahora</button>
         <button type="button" class="btn-sec" id="btnCopiar">Copiar enlace para configurar otro celular</button>
         <button type="button" class="btn-sec" id="btnReconectar">Cambiar dirección o clave</button>
@@ -516,6 +536,13 @@
     </div>
     <div class="foto-grande" id="fotoGrande"></div>
     <button type="button" class="btn-peligro" id="btnFotoBorrar"><svg class="ic"><use href="#i-borrar"/></svg>Eliminar foto</button>
+  </dialog>
+
+  <!-- Alerta que no se cierra sola -->
+  <dialog id="dlgAlerta" role="alertdialog" aria-labelledby="alertaTitulo" aria-describedby="alertaTexto">
+    <h2 id="alertaTitulo" class="card-title"><svg class="ic" aria-hidden="true"><use href="#i-alerta"/></svg>Temperatura de 38 °C o más</h2>
+    <p id="alertaTexto"></p>
+    <button type="button" class="btn-primary" id="btnAlertaOk">Entendido</button>
   </dialog>
 
   <!-- Resumen para el pediatra -->

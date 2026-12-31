@@ -2,7 +2,7 @@
 /* Control de Tomas — PWA. Las reglas de negocio están en logica.js. */
 
 const TZ_AR = 'America/Argentina/Buenos_Aires';
-const LS = { cfg: 'tomas_cfg', datos: 'tomas_datos', cola: 'tomas_cola', ajustes: 'tomas_ajustes', tema: 'tomas_tema', curso: 'tomas_curso', sueno: 'tomas_sueno' };
+const LS = { cfg: 'tomas_cfg', datos: 'tomas_datos', cola: 'tomas_cola', ajustes: 'tomas_ajustes', tema: 'tomas_tema', curso: 'tomas_curso', sueno: 'tomas_sueno', rechazados: 'tomas_rechazados' };
 const RE_URL_API = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+\/|macros\/)s\/[\w-]+\/exec$/;
 const ML_OPCIONES = [30, 60, 90, 120];
 const DIAS_POR_PAGINA = 14;
@@ -12,22 +12,32 @@ const DIAS_SONDEO = 3;          // el sondeo de fondo solo mira los últimos dí
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cargar = (k, def) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : def; } catch (_) { return def; } };
-const guardarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* modo privado: sigue en memoria */ } };
+// false = no quedó guardado en el celular (almacenamiento lleno o bloqueado): sigue en memoria.
+const guardarLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
 const icono = (id, extra) => '<svg class="ic' + (extra ? ' ' + extra : '') + '" aria-hidden="true"><use href="#i-' + id + '"/></svg>';
 
 // ---------- Estado ----------
 let cfg = cargar(LS.cfg, null);                              // { url, clave }
-let datos = Object.assign({ tomas: [], registros: [], config: null, calendario: false, hayMas: false }, cargar(LS.datos, {})); // lo que confirmó la planilla
-let cola = cargar(LS.cola, []);                              // operaciones que esperan red: crear / editar / borrar
+const DATOS_VACIOS = () => ({ tomas: [], registros: [], config: null, calendario: false, hayMas: false });
+function cargarDatos() {                                     // el caché también se revisa
+  const d = Object.assign(DATOS_VACIOS(), cargar(LS.datos, {}));
+  d.tomas = limpiarTomas(d.tomas);
+  d.registros = limpiarRegistros(d.registros);
+  d.config = limpiarConfig(d.config);
+  return d;
+}
+let datos = cargarDatos();                                   // lo que confirmó la planilla
+let cola = leerCola();                                       // operaciones que esperan red: crear / editar / borrar
+let rechazados = cargar(LS.rechazados, []);                  // lo que el servidor no aceptó: se muestra en Ajustes
+let almacenLleno = false;
 let ajustes = Object.assign({ dias: 60, rango: 7, madrugada: 'auto' }, cargar(LS.ajustes, {})); // (intervaloH viejo: se migra a la planilla)
 let enCurso = cargar(LS.curso, null);                        // { dia, hora, tramos }: toma empezada; tramos = cronómetro por lado [{ l, t0, t1 }]
 let ladoSel = '';                                            // lado elegido para la toma que se va a guardar
 let edLado = '';
 let tipoSel = 'teta';                                        // lo que tomó: teta o mamadera (una cosa o la otra)
 let edTipo = 'teta';
-const ocultas = new Set();                                   // borradas en la ventana de "Deshacer"
 const expandidos = new Set();                                // días abiertos en el historial
-const sync = { activo: false, otra: false, completa: false, error: false };
+const sync = { activo: false, otra: false, completa: false, error: false, servidor: '' };
 let horaEditada = false;
 let diasHistorial = DIAS_POR_PAGINA;
 let editandoId = null;
@@ -56,7 +66,7 @@ function tomasVista() {
       lista = lista.filter((t) => t.id !== o.id);
     }
   });
-  return lista.filter((t) => !ocultas.has(t.id));
+  return lista;
 }
 
 // Ajustes compartidos: lo de la planilla + los cambios que esperan red.
@@ -82,7 +92,7 @@ function registrosVista() {
       lista = lista.filter((r) => r.id !== o.id);
     }
   });
-  return lista.filter((r) => !ocultas.has(r.id));
+  return lista;
 }
 
 function duracion(min) {
@@ -219,7 +229,8 @@ function filaHTML(t, nums, prog) {
   if (t.lado) arriba.push('<span>' + icono('teta', 'ic-s') + esc(ladoTxt(t)) + '</span>');
   if (prog[t.id]) arriba.push('<span>' + icono('programada', 'ic-s') + 'Programada ' + esc(prog[t.id]) + '</span>');
   const horas = t.horaInicio ? esc(t.horaInicio) + ' → ' + esc(t.horaFin) : 'Terminó ' + esc(t.horaFin);
-  return '<button type="button" class="fila" data-editar="' + esc(t.id) + '" aria-label="Editar la toma de las ' + esc(t.horaFin) + '">'
+  return '<button type="button" class="fila" data-editar="' + esc(t.id) + '">'
+    + '<span class="solo-lector">Editar la toma. </span>'
     + '<span class="fila-izq"><span class="nro num">' + nums[t.id] + '</span><span>'
     + (arriba.length ? '<span class="fila-top">' + arriba.join('') + '</span>' : '')
     + '<span class="fila-hora num">' + horas + (esNoche(t.horaFin) ? icono('noche') : '') + '</span></span></span>'
@@ -312,9 +323,10 @@ function renderHistorial(resumen, tomas, n) {
     if (ini !== semana) {
       semana = ini;
       const g = semanas[ini];
-      const tt = g.reduce((a, x) => a + x.totalTomas, 0), mm = g.reduce((a, x) => a + x.totalMl, 0);
+      const completos = g.filter((x) => x.dia !== n.dia), prom = completos.length ? completos : g;   // hoy está incompleto
+      const tt = prom.reduce((a, x) => a + x.totalTomas, 0), mm = prom.reduce((a, x) => a + x.totalMl, 0);
       html += '<h3 class="semana"><span>' + fechaMes(ini) + ' – ' + fechaMes(sumarMinutos(ini, '00:00', 6 * 1440).dia) + '</span>'
-        + '<span class="num">' + num1(tt / g.length) + ' tomas/día · ' + Math.round(mm / g.length) + ' ml/día</span></h3>';
+        + '<span class="num">' + num1(tt / prom.length) + ' tomas/día · ' + Math.round(mm / prom.length) + ' ml/día</span></h3>';
     }
     const abierto = expandidos.has(m.dia);
     html += '<div class="dia"><button type="button" class="dia-cab" data-dia="' + m.dia + '" aria-expanded="' + abierto + '" aria-controls="det-' + m.dia + '">'
@@ -337,20 +349,43 @@ function renderHistorial(resumen, tomas, n) {
   $('btnMas').hidden = !(resumen.length > diasHistorial || datos.hayMas);
 }
 
+const retenida = (o) => o.hasta > Date.now();   // borrado que todavía se puede deshacer
 function renderEstado() {
-  const p = cola.length;
+  const p = cola.filter((o) => !retenida(o)).length;
   const pend = p + (p === 1 ? ' pendiente' : ' pendientes');
   let estado, texto;
   if (sync.activo) { estado = 'sync'; texto = 'Sincronizando…'; }
+  else if (sync.servidor) { estado = 'off'; texto = p ? 'Error al enviar · ' + p : 'Error del servidor'; }
   else if (sync.error) { estado = 'off'; texto = p ? 'Sin conexión · ' + pend : 'Sin conexión'; }
   else if (p) { estado = 'pend'; texto = pend; }
+  else if (rechazados.length) { estado = 'pend'; texto = 'Revisar Ajustes'; }
   else { estado = 'ok'; texto = 'Al día'; }
   $('chipEstado').dataset.estado = estado;
   $('chipTexto').textContent = texto;
-  $('ajEstado').textContent = estado === 'ok' ? 'Todo guardado en la planilla.'
-    : estado === 'sync' ? 'Enviando datos…'
+  $('ajEstado').textContent = sync.activo ? 'Enviando datos…'
+    : sync.servidor ? 'El servidor respondió con un error: ' + sync.servidor + '. Se reintenta solo.'
     : p ? p + (p === 1 ? ' cambio espera' : ' cambios esperan') + ' conexión. Se envían solos cuando vuelva internet.'
-    : 'No se pudo conectar. Se reintenta solo.';
+    : sync.error ? 'No se pudo conectar. Se reintenta solo.'
+    : 'Todo guardado en la planilla.';
+
+  // Un cambio que falla una y otra vez frena a los siguientes: se puede descartar a mano.
+  const primero = cola[0];
+  const trabado = !!(sync.servidor && primero && primero.intentos >= 3);
+  $('colaTrabada').hidden = !trabado;
+  if (trabado) $('colaTrabadaTexto').textContent = 'Este cambio no se puede enviar y frena a los demás: ' + describirOp(primero) + '.';
+  $('rechazados').hidden = !rechazados.length;
+  $('listaRechazados').innerHTML = rechazados.map((r) => '<li>' + esc(r.texto) + ' <span>(' + esc(r.detalle) + ')</span></li>').join('');
+}
+
+function describirOp(o) {
+  const cuando = o.dia ? ' del ' + fechaCorta(o.dia) : '';
+  if (o.op === 'crear' || o.op === 'editar') {
+    return (o.op === 'crear' ? 'Toma' : 'Corrección de la toma') + cuando + ' a las ' + o.horaFin + (o.ml ? ' (' + o.ml + ' ml)' : ' (teta)');
+  }
+  if (o.op === 'borrar' || o.op === 'regBorrar') return o.op === 'borrar' ? 'Borrado de una toma' : 'Borrado de un registro';
+  if (o.op === 'config') return 'Cambio de ajustes (' + Object.keys(o.cambios).join(', ') + ')';
+  const valor = o.tipo === 'peso' ? ' ' + o.valor + ' g' : o.tipo === 'talla' ? ' ' + o.valor + ' mm' : o.tipo === 'temperatura' ? ' ' + o.valor / 10 + ' °C' : '';
+  return 'Registro de ' + o.tipo + cuando + (o.hora ? ' a las ' + o.hora : '') + valor + (o.texto ? ': ' + o.texto : '');
 }
 
 // ---------- Aviso (con acción opcional) ----------
@@ -367,10 +402,62 @@ function aviso(texto, accion) {
 }
 function ocultarAviso() { $('toast').classList.remove('visible'); }
 
+// Doble toque: la misma acción dos veces en menos de 1,5 s cuenta una sola.
+const ultimoToque = {};
+function repetido(clave) {
+  const t = Date.now();
+  if (t - (ultimoToque[clave] || 0) < 1500) return true;
+  ultimoToque[clave] = t;
+  return false;
+}
+
+// Solo un toque en el fondo cierra la hoja. Un clic "de teclado" sobre un botón interno llega con
+// coordenadas 0,0: sin mirar el destino se confundía con un toque afuera.
+function cerrarAlTocarAfuera(dlg, alCerrar) {
+  dlg.addEventListener('click', (e) => {
+    if (e.target !== dlg) return;
+    const r = dlg.getBoundingClientRect();
+    if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) {
+      if (alCerrar) alCerrar();
+      dlg.close();
+    }
+  });
+}
+
 // ---------- Acciones ----------
-function guardarCola() { guardarLS(LS.cola, cola); }
+function leerCola() {
+  const c = cargar(LS.cola, []);
+  if (!Array.isArray(c)) return [];
+  if (c.some((o) => !o.uid)) { c.forEach((o) => { o.uid = o.uid || nuevoId(); }); guardarLS(LS.cola, c); }
+  return c;
+}
+function guardarCola() {
+  let ok = guardarLS(LS.cola, cola);
+  if (!ok) {   // el caché se puede volver a bajar; lo que falta enviar, no
+    try { localStorage.removeItem(LS.datos); } catch (_) { /* bloqueado */ }
+    ok = guardarLS(LS.cola, cola);
+  }
+  almacenLleno = !ok;
+  $('avisoAlmacen').hidden = ok;
+  return ok;
+}
+function encolar(op) { op.uid = nuevoId(); cola.push(op); guardarCola(); return op; }
+function sacarDeCola(uid) { cola = cola.filter((o) => o.uid !== uid); guardarCola(); }
+function rechazar(o, detalle) {
+  rechazados = [{ texto: describirOp(o), detalle: String(detalle || 'sin detalle') }].concat(rechazados).slice(0, 30);
+  guardarLS(LS.rechazados, rechazados);
+}
 function nuevoId() {
   return (crypto.randomUUID && crypto.randomUUID()) || (Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+}
+
+// El borrado queda en la cola (guardado) pero retenido 5 s: sobrevive a una recarga y se puede deshacer.
+function borrarConDeshacer(op, texto) {
+  op.hasta = Date.now() + 5200;
+  encolar(op);
+  renderTodo();
+  setTimeout(() => sincronizar(), 5300);
+  aviso(texto, { texto: 'Deshacer', hacer: () => { sacarDeCola(op.uid); renderTodo(); } });
 }
 
 function pintarPills(contenedor) {
@@ -427,9 +514,10 @@ function guardar() {
   };
   const v = validarToma(op, diaADias(n.dia));
   if (!v.ok) { aviso(v.error); return; }
+  if (esFuturo(dia, horaFin, n)) { aviso('Esa hora todavía no pasó. ¿Fue ayer?'); return; }
+  if (repetido('toma')) return;
   op.ml = v.toma.ml;
-  cola.push(op);
-  guardarCola();
+  encolar(op);
   enCurso = null;
   localStorage.removeItem(LS.curso);
   setMl('mlPills', 'inputMl', '');
@@ -437,7 +525,7 @@ function guardar() {
   horaEditada = false;
   $('detalles').open = false;
   renderTodo();
-  aviso('Toma guardada');
+  aviso('Toma guardada', { texto: 'Deshacer', hacer: () => borrar(op.id) });
   sincronizar();
 }
 
@@ -475,9 +563,11 @@ function guardarEdicion(e) {
   // La ventana de fechas solo cuenta si se cambia el día: corregir una toma vieja no la toca.
   const v = validarToma(op, op.dia === original.dia ? null : diaADias(ahora().dia));
   if (!v.ok) { $('dlgError').textContent = v.error; $('dlgError').hidden = false; return; }
+  if ((op.dia !== original.dia || op.horaFin !== original.horaFin) && esFuturo(op.dia, op.horaFin, ahora())) {
+    $('dlgError').textContent = 'Esa hora todavía no pasó. ¿Fue ayer?'; $('dlgError').hidden = false; return;
+  }
   op.ml = v.toma.ml;
-  cola.push(op);
-  guardarCola();
+  encolar(op);
   $('dlgEditar').close();
   renderTodo();
   aviso('Cambios guardados');
@@ -485,16 +575,7 @@ function guardarEdicion(e) {
 }
 
 function borrar(id) {
-  ocultas.add(id);
-  renderTodo();
-  const timer = setTimeout(() => {
-    cola.push({ op: 'borrar', id, intervaloH: intervaloH() });  // primero a la cola, después se saca de "ocultas": nunca reaparece
-    guardarCola();
-    ocultas.delete(id);
-    renderTodo();
-    sincronizar();
-  }, 5200);
-  aviso('Toma eliminada', { texto: 'Deshacer', hacer: () => { clearTimeout(timer); ocultas.delete(id); renderTodo(); } });
+  borrarConDeshacer({ op: 'borrar', id, intervaloH: intervaloH() }, 'Toma eliminada');
 }
 
 // ---------- Red ----------
@@ -510,9 +591,17 @@ async function llamar(cuerpo, conf) {
       body: JSON.stringify(Object.assign({}, cuerpo, { clave: conf.clave })),
       signal: ctl.signal,
     });
-    const r = await resp.json();
+    // Falla de red: fetch tira una excepción. Todo lo que sigue es el servidor respondiendo mal.
+    const delServidor = (msg) => Object.assign(new Error(msg), { servidor: true });
+    let r;
+    try { r = await resp.json(); } catch (e) {
+      if (ctl.signal.aborted) throw e;
+      throw delServidor('respuesta ilegible (HTTP ' + resp.status + ')');
+    }
     if (!r.ok && r.error === 'clave') throw Object.assign(new Error('clave'), { clave: true });
-    if (!r.ok && !r.permanente) throw new Error(r.detalle || r.error || 'error');
+    if (!r.ok && !r.permanente) {
+      throw delServidor(r.error === 'accion' ? 'falta actualizar Apps Script' : r.detalle || r.error || 'error');
+    }
     return r;
   } finally {
     clearTimeout(corte);
@@ -521,10 +610,11 @@ async function llamar(cuerpo, conf) {
 
 // La respuesta reemplaza lo que cae dentro de su ventana (desde…hoy); lo más viejo ya cargado se conserva.
 function aplicarRespuesta(r, ventanaCompleta) {
-  datos.tomas = datos.tomas.filter((t) => t.dia < r.desde).concat(r.tomas);
+  if (!esDia(r.desde)) throw Object.assign(new Error('respuesta incompleta'), { servidor: true });
+  datos.tomas = datos.tomas.filter((t) => t.dia < r.desde).concat(limpiarTomas(r.tomas));
   // Los registros "permanentes" (peso, vacunas, notas…) vienen siempre completos; el resto, solo los de la ventana.
-  datos.registros = datos.registros.filter((x) => !(TIPOS_REG[x.tipo].permanente || x.dia >= r.desde)).concat(r.registros || []);
-  if (r.config) datos.config = r.config;
+  datos.registros = datos.registros.filter((x) => !(TIPOS_REG[x.tipo].permanente || x.dia >= r.desde)).concat(limpiarRegistros(r.registros));
+  if (r.config) datos.config = limpiarConfig(r.config);
   datos.calendario = !!r.calendario;
   if (ventanaCompleta) datos.hayMas = !!r.hayMas;
   guardarLS(LS.datos, datos);
@@ -550,9 +640,34 @@ function migrarIntervalo() {
   delete ajustes.intervaloH;
   guardarLS(LS.ajustes, ajustes);
   if (h !== INTERVALO_DEFAULT_H && h >= 1 && h <= 8 && datos.config.intervaloH === INTERVALO_DEFAULT_H) {
-    cola.push({ op: 'config', cambios: { intervaloH: h } });
-    guardarCola();
+    encolar({ op: 'config', cambios: { intervaloH: h } });
   }
+}
+
+// Manda la cola en orden. Se detiene en un borrado retenido o en un error del servidor.
+async function vaciarCola() {
+  while (cola.length) {
+    const o = cola[0];
+    if (retenida(o)) { setTimeout(() => sincronizar(), o.hasta - Date.now() + 100); return; }
+    let r;
+    try {
+      r = await llamar(cuerpoDe(o));
+    } catch (e) {
+      if (!e.servidor) throw e;
+      const actual = cola.find((x) => x.uid === o.uid);
+      if (actual) { actual.intentos = (actual.intentos || 0) + 1; guardarCola(); }
+      sync.servidor = e.message;
+      return;
+    }
+    sacarDeCola(o.uid);
+    if (r.ok) aplicarRespuesta(r, true);
+    else { rechazar(o, r.detalle); aviso('No se pudo guardar: ' + r.detalle + '. Quedó anotado en Ajustes.'); }
+    renderTodo();
+  }
+}
+// Con la app abierta dos veces (pestaña + instalada), solo una envía a la vez.
+function conCandado(fn) {
+  return navigator.locks ? navigator.locks.request('tomas-sync', fn) : fn();
 }
 
 // completa = true: pide toda la ventana de días. Si no, solo los últimos días (sondeo barato).
@@ -565,24 +680,22 @@ async function sincronizar(completa) {
   try {
     do {
       sync.otra = false;
-      while (cola.length) {
-        const r = await llamar(cuerpoDe(cola[0]));
-        cola.shift();
-        guardarCola();
-        if (r.ok) aplicarRespuesta(r, true);
-        else aviso('No se pudo guardar: ' + r.detalle);
+      await conCandado(async () => {
+        if (!almacenLleno) cola = leerCola();
+        sync.servidor = '';
+        await vaciarCola();
+        const total = sync.completa;   // aunque la cola esté trabada, se ve lo que cargó el otro celular
+        sync.completa = false;
+        const r = await llamar({ accion: 'listar', dias: total ? ajustes.dias : DIAS_SONDEO });
+        aplicarRespuesta(r, total);
+        migrarIntervalo();
         renderTodo();
-      }
-      const total = sync.completa;
-      sync.completa = false;
-      const r = await llamar({ accion: 'listar', dias: total ? ajustes.dias : DIAS_SONDEO });
-      aplicarRespuesta(r, total);
-      migrarIntervalo();
-      renderTodo();
+      });
     } while (sync.otra);
     sync.error = false;
   } catch (e) {
     if (e.clave) mostrarSetup('La clave no coincide. Revisala y volvé a conectar.');
+    else if (e.servidor) sync.servidor = e.message;
     else sync.error = true;
   } finally {
     sync.activo = false;
@@ -592,18 +705,33 @@ async function sincronizar(completa) {
 
 // ---------- Pantallas ----------
 function mostrarSetup(error) {
+  if ($('setup').hidden && cfg) $('setupUrl').value = cfg.url;   // no pisar lo que se está escribiendo
   $('app').hidden = true;
   $('setup').hidden = false;
-  if (cfg) $('setupUrl').value = cfg.url;
+  $('btnCancelarSetup').hidden = !cfg;
   $('setupError').hidden = !error;
   $('setupError').textContent = error || '';
 }
-function mostrarApp() {
+function verApp() {
   $('setup').hidden = true;
   $('app').hidden = false;
   renderTodo();
-  sincronizar(true);
 }
+function mostrarApp() { verApp(); sincronizar(true); }
+
+// Cambiar de planilla: nada de la anterior (ni lo pendiente) viaja a la nueva.
+function conectar(nueva) {
+  const otra = !cfg || cfg.url !== nueva.url;
+  cfg = nueva;
+  guardarLS(LS.cfg, cfg);
+  if (!otra) return;
+  datos = DATOS_VACIOS();
+  rechazados = [];
+  guardarLS(LS.datos, datos);
+  guardarLS(LS.rechazados, rechazados);
+  if (cola.length) { cola = []; guardarLS(LS.cola, cola); }
+}
+const avisoPendientes = () => (cola.length ? ' Hay ' + cola.length + ' cambio(s) sin enviar que se van a descartar.' : '');
 
 const TABS = ['tomas', 'bebe', 'med', 'salud', 'ajustes'];
 function cambiarTab(nombre) {
@@ -616,15 +744,20 @@ function cambiarTab(nombre) {
   });
 }
 
+// El enlace puede venir de cualquiera: nunca cambia de planilla sin preguntar.
 function leerEnlaceDeConfiguracion() {
   if (!location.hash) return;
   const p = new URLSearchParams(location.hash.slice(1));
   const url = p.get('u'), clave = p.get('k');
-  if (url && clave && RE_URL_API.test(url)) {
-    cfg = { url, clave };
-    guardarLS(LS.cfg, cfg);
-  }
   history.replaceState(null, '', location.pathname + location.search); // la clave no queda en la barra ni en el historial
+  if (!url || !clave || !RE_URL_API.test(url)) return;
+  if (!cfg || cfg.url !== url) {
+    const pregunta = cfg
+      ? 'Este enlace CAMBIA la planilla conectada en este celular.' + avisoPendientes()
+      : '¿Conectar este celular con la planilla del enlace?';
+    if (!confirm(pregunta + ' Aceptá solo si te lo pasó alguien de tu familia.')) return;
+  }
+  conectar({ url, clave });
 }
 
 // ---------- Arranque ----------
@@ -663,10 +796,7 @@ document.addEventListener('DOMContentLoaded', () => {
   $('formEditar').addEventListener('submit', guardarEdicion);
   $('btnDlgX').addEventListener('click', () => $('dlgEditar').close());
   $('btnDlgBorrar').addEventListener('click', () => { $('dlgEditar').close(); borrar(editandoId); });
-  $('dlgEditar').addEventListener('click', (e) => {   // tocar afuera de la hoja la cierra
-    const r = $('dlgEditar').getBoundingClientRect();
-    if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) $('dlgEditar').close();
-  });
+  cerrarAlTocarAfuera($('dlgEditar'));
 
   // Resumen
   document.querySelectorAll('#rango button').forEach((b) => b.addEventListener('click', () => {
@@ -722,13 +852,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const url = $('setupUrl').value.trim(), clave = $('setupClave').value.trim();
     const err = $('setupError');
     if (!RE_URL_API.test(url)) { err.hidden = false; err.textContent = 'La dirección debe empezar con https://script.google.com/ y terminar en /exec.'; return; }
+    if (cfg && cfg.url !== url && cola.length && !confirm('Vas a cambiar de planilla.' + avisoPendientes() + ' ¿Seguir?')) return;
     const btn = $('btnConectar');
     btn.disabled = true; btn.textContent = 'Conectando…'; err.hidden = true;
     try {
       const r = await llamar({ accion: 'listar', dias: ajustes.dias }, { url, clave });
-      cfg = { url, clave };
-      guardarLS(LS.cfg, cfg);
-      datos = { tomas: [], registros: [], config: null, calendario: false, hayMas: false };
+      conectar({ url, clave });
       aplicarRespuesta(r, true);
       $('setupClave').value = '';
       mostrarApp();
@@ -738,6 +867,29 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       btn.disabled = false; btn.textContent = 'Conectar';
     }
+  });
+
+  $('btnCancelarSetup').addEventListener('click', verApp);
+  $('btnDescartarCola').addEventListener('click', () => {
+    const o = cola[0];
+    if (!o || !confirm('¿Descartar este cambio? No se va a guardar en la planilla.')) return;
+    rechazar(o, 'descartado a mano');
+    sacarDeCola(o.uid);
+    renderTodo();
+    sincronizar();
+  });
+  $('btnLimpiarRechazados').addEventListener('click', () => { rechazados = []; guardarLS(LS.rechazados, rechazados); renderEstado(); });
+
+  // La app abierta dos veces comparte el almacenamiento: tomar lo que guardó la otra.
+  window.addEventListener('storage', (e) => {
+    if (e.key === LS.cola) cola = leerCola();
+    else if (e.key === LS.datos) datos = cargarDatos();
+    else if (e.key === LS.cfg) cfg = cargar(LS.cfg, null);
+    else if (e.key === LS.curso) enCurso = cargar(LS.curso, null);
+    else if (e.key === LS.sueno) sueno = cargar(LS.sueno, null);
+    else if (e.key === LS.rechazados) rechazados = cargar(LS.rechazados, []);
+    else return;
+    if (cfg && !$('app').hidden) renderTodo();
   });
 
   // Instalar
